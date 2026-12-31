@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cyber-ai-auditor"
+version = "0.1.0"
+description = "Defensive AI-assisted web QA, passive security posture, static code hygiene, and performance auditor."
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+dependencies = []
+
+[project.optional-dependencies]
+browser = ["playwright>=1.45"]
+
+[project.scripts]
+cyber-ai = "cyber_ai.cli:main"

@@ -1,0 +1,443 @@
+from __future__ import annotations
+
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from cyber_ai.code_audit import audit_code_directory
+from cyber_ai.dep_audit import audit_dependencies_and_ci
+from cyber_ai.diff import diff_reports
+from cyber_ai.http_client import is_loopback_url, validate_url
+from cyber_ai.load_bench import run_loopback_benchmark
+from cyber_ai.perf_audit import audit_static_asset_headers
+from cyber_ai.reporter import render_html, write_reports
+from cyber_ai.scanner import run_audit
+from cyber_ai.server import create_server
+
+FIXTURE_HOME = """<html>
+<head>
+  <title>Test Fixture Page</title>
+  <meta name="description" content="Duplicate demo desc">
+  <script src="/app.js"></script>
+  <script src="https://cdn.example.invalid/lib.js"></script>
+</head>
+<body>
+  <h1>Main Heading</h1>
+  <h3>Skipped Heading</h3>
+  <div id="dup"></div><div id="dup"></div>
+  <img src="/logo.png">
+  <img src="/hero.jpg" alt="image">
+  <a href="/about">About</a>
+  <a href="/private">Private</a>
+  <a href="#does-not-exist">Broken Anchor</a>
+  <a href="/missing">Broken Link</a>
+  <a href="https://example.org" target="_blank">External</a>
+  <form><input type="text" name="email"><button onclick="x()">Send</button></form>
+  <p>Lorem ipsum placeholder content</p>
+  <script>console.log("debug left behind");</script>
+</body>
+</html>"""
+
+FIXTURE_ABOUT = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Duplicate demo desc">
+  <title>Test Fixture Page</title>
+</head>
+<body><main><h1>About</h1></main></body>
+</html>"""
+
+
+class _FixtureHandler(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args) -> None:
+        return
+
+    def do_HEAD(self) -> None:
+        if self.path == "/missing":
+            self.send_response(404)
+            self.end_headers()
+            return
+        if self.path in ("/app.js", "/logo.png", "/hero.jpg", "/about", "/private", "/"):
+            self.send_response(200)
+            if self.path == "/hero.jpg":
+                self.send_header("Content-Length", str(400 * 1024))
+            elif self.path == "/app.js":
+                self.send_header("Content-Length", str(60 * 1024))
+            self.end_headers()
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        if self.path == "/robots.txt":
+            body = b"User-agent: *\nDisallow: /private\n"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/":
+            body = (FIXTURE_HOME + (" " * 1200)).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Server", "Apache/2.4.52")
+            self.send_header("X-Powered-By", "Express")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Credentials", "true")
+            self.send_header("Set-Cookie", "sessionid=demo_value")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self' 'unsafe-inline' 'unsafe-eval'",
+            )
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/private":
+            body = b"<!DOCTYPE html><html><title>Private</title><body><h1>Private</h1></body></html>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/about":
+            body = FIXTURE_ABOUT.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/app.js":
+            body = b"/* ok */"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/javascript")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/logo.png":
+            body = b"\x89PNG"
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+
+class CyberAITestSuite(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.fixture = ThreadingHTTPServer(("127.0.0.1", 0), _FixtureHandler)
+        cls.port = cls.fixture.server_address[1]
+        cls.base_url = f"http://127.0.0.1:{cls.port}/"
+        cls.thread = threading.Thread(target=cls.fixture.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.fixture.shutdown()
+        cls.fixture.server_close()
+
+    def test_url_validation_and_loopback_guard(self) -> None:
+        self.assertEqual(validate_url("example.com"), "https://example.com/")
+        with self.assertRaises(ValueError):
+            validate_url("file:///etc/passwd")
+        with self.assertRaises(ValueError):
+            validate_url("https://user:pass@example.com/")
+        self.assertTrue(is_loopback_url("http://127.0.0.1:8080/")[0])
+        self.assertTrue(is_loopback_url("http://localhost:3000/")[0])
+        self.assertFalse(is_loopback_url("http://8.8.8.8/")[0])
+
+    def test_full_url_scan_detects_qa_security_and_perf(self) -> None:
+        report = run_audit(url=self.base_url, max_pages=5, max_assets=15, use_ai=False)
+        rule_ids = {f.id for f in report.findings}
+        self.assertEqual(report.pages_scanned, 3)  # /, /about, /missing (/private skipped via robots.txt)
+        self.assertIn("QA_HTTP_ERROR", rule_ids)
+        self.assertIn("QA_MISSING_CHARSET", rule_ids)
+        self.assertIn("QA_MISSING_MAIN_LANDMARK", rule_ids)
+        self.assertIn("QA_DUPLICATE_META_DESC", rule_ids)
+        self.assertIn("QA_IMG_GENERIC_ALT", rule_ids)
+        self.assertIn("QA_BUTTON_MISSING_TYPE", rule_ids)
+        self.assertIn("QA_BROKEN_ANCHOR", rule_ids)
+        self.assertIn("QA_INLINE_EVENT_HANDLERS", rule_ids)
+        self.assertIn("PERF_OVERSIZED_IMAGE", rule_ids)
+        self.assertIn("PERF_UNCOMPRESSED_ASSET", rule_ids)
+        self.assertIn("PERF_STATIC_NO_CACHE", rule_ids)
+        self.assertTrue(any("robots.txt" in n for n in report.notes))
+        self.assertIn("QA_MISSING_DOCTYPE", rule_ids)
+        self.assertIn("QA_MISSING_LANG", rule_ids)
+        self.assertIn("QA_MISSING_VIEWPORT", rule_ids)
+        self.assertIn("QA_HEADING_SKIP", rule_ids)
+        self.assertIn("QA_DUPLICATE_IDS", rule_ids)
+        self.assertIn("QA_DUPLICATE_TITLE", rule_ids)
+        self.assertIn("QA_IMG_MISSING_ALT", rule_ids)
+        self.assertIn("QA_UNLABELED_INPUT", rule_ids)
+        self.assertIn("QA_PLACEHOLDER_TEXT", rule_ids)
+        self.assertIn("QA_INLINE_CONSOLE_LOG", rule_ids)
+        self.assertIn("QA_BROKEN_LINK", rule_ids)
+
+        self.assertIn("SEC_CORS_WILDCARD_CREDENTIALS", rule_ids)
+        self.assertIn("SEC_CSP_UNSAFE_EVAL", rule_ids)
+        self.assertIn("SEC_CSP_UNSAFE_INLINE_SCRIPT", rule_ids)
+        self.assertIn("SEC_CSP_NO_OBJECT_SRC", rule_ids)
+        self.assertIn("SEC_MISSING_NOSNIFF", rule_ids)
+        self.assertIn("SEC_MISSING_FRAME_PROTECTION", rule_ids)
+        self.assertIn("SEC_COOKIE_FLAGS", rule_ids)
+        self.assertIn("SEC_SERVER_VERSION_BANNER", rule_ids)
+        self.assertIn("SEC_STACK_DISCLOSURE", rule_ids)
+        self.assertIn("SEC_MISSING_SRI", rule_ids)
+        self.assertIn("SEC_TARGET_BLANK_NOOPENER", rule_ids)
+
+        self.assertIn("PERF_NO_COMPRESSION", rule_ids)
+        self.assertIn("PERF_RENDER_BLOCKING_JS", rule_ids)
+        self.assertIn("PERF_NO_CACHE_HEADERS", rule_ids)
+        self.assertIn("QA_IMG_MISSING_DIMENSIONS", rule_ids)
+
+        self.assertLess(report.overall_score, 80)
+        self.assertEqual(report.ai_summary["provider"], "offline-deterministic")
+
+    def test_code_audit_redacts_secrets_and_flags_sinks(self) -> None:
+        fake_aws = "AKIA" + "IOSFODNN7EXAMPLE"
+        fake_secret = "super_secret_demo_token_123456"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".env").write_text("SAMPLE=1\n", encoding="utf-8")
+            (root / "app.py").write_text(
+                "import subprocess, yaml\n"
+                f'AWS = "{fake_aws}"\n'
+                f'api_key = "{fake_secret}"\n'
+                'def run(x):\n'
+                '    subprocess.run("echo " + x, shell=True)\n'
+                '    yaml.load(x)\n'
+                '    eval(x)\n'
+                'try:\n'
+                '    pass\n'
+                'except:\n'
+                '    pass\n',
+                encoding="utf-8",
+            )
+            (root / "bad.py").write_text("def broken(:\n    pass\n", encoding="utf-8")
+            (root / "ui.js").write_text("el.innerHTML = userInput;\n", encoding="utf-8")
+
+            findings, count, _notes = audit_code_directory(root)
+            ids = {f.id for f in findings}
+            self.assertEqual(count, 3)
+            self.assertIn("CODE_AWS_KEY", ids)
+            self.assertIn("CODE_GENERIC_SECRET_ASSIGN", ids)
+            self.assertIn("CODE_PY_SHELL_TRUE", ids)
+            self.assertIn("CODE_PY_YAML_LOAD", ids)
+            self.assertIn("CODE_PY_EVAL_EXEC", ids)
+            self.assertIn("CODE_PY_BARE_EXCEPT_PASS", ids)
+            self.assertIn("CODE_PY_SYNTAX_ERROR", ids)
+            self.assertIn("CODE_JS_DANGEROUS_HTML", ids)
+            self.assertIn("CODE_ENV_NOT_GITIGNORED", ids)
+
+            serialized = json.dumps([f.to_dict() for f in findings])
+            self.assertNotIn(fake_aws, serialized)
+            self.assertNotIn(fake_secret, serialized)
+            self.assertIn("REDACTED", serialized)
+
+    def test_loopback_benchmark_and_non_loopback_refusal(self) -> None:
+        bench = run_loopback_benchmark(self.base_url, requests_count=16, concurrency=4)
+        self.assertEqual(bench.total_requests, 16)
+        self.assertEqual(bench.succeeded, 16)
+        self.assertEqual(bench.failed, 0)
+        self.assertGreater(bench.rps, 0)
+        self.assertLessEqual(bench.min_ms, bench.p50_ms)
+        self.assertLessEqual(bench.p50_ms, bench.p95_ms)
+        self.assertLessEqual(bench.p95_ms, bench.p99_ms)
+        self.assertLessEqual(bench.p99_ms, bench.max_ms)
+
+        with self.assertRaises(ValueError):
+            run_loopback_benchmark("https://8.8.8.8/", requests_count=5, concurrency=2)
+
+    def test_reports_write_and_escape_html(self) -> None:
+        report = run_audit(url=self.base_url, max_pages=1, max_assets=2, use_ai=False)
+        report.findings[0].evidence = "<script>alert(1)</script>"
+        html_out = render_html(report)
+        self.assertNotIn("<script>alert(1)</script>", html_out)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html_out)
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = write_reports(report, tmp, stem="test_out")
+            for p in paths.values():
+                self.assertTrue(p.exists())
+                self.assertGreater(p.stat().st_size, 100)
+
+    def test_dashboard_server_security_and_scan_api(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            srv = create_server(port=0, reports_dir=tmp)
+            dash_port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                conn.request("GET", "/api/health")
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.getheader("X-Content-Type-Options"), "nosniff")
+                self.assertEqual(resp.getheader("X-Frame-Options"), "DENY")
+                self.assertIsNotNone(resp.getheader("Content-Security-Policy"))
+                resp.read()
+                conn.close()
+
+                # Reject forged Host header (DNS rebinding guard)
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                conn.putrequest("GET", "/api/health", skip_host=True)
+                conn.putheader("Host", "evil.example")
+                conn.endheaders()
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 403)
+                resp.read()
+                conn.close()
+
+                # Reject traversal filename
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                conn.request("GET", "/reports/../secret.txt")
+                resp = conn.getresponse()
+                self.assertIn(resp.status, (400, 404))
+                resp.read()
+                conn.close()
+
+                # Run end-to-end scan via API
+                payload = json.dumps({"url": self.base_url, "max_pages": 2, "use_ai": False, "run_bench": True, "bench_requests": 8, "bench_concurrency": 2})
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=20)
+                conn.request("POST", "/api/scan", body=payload, headers={"Content-Type": "application/json"})
+                resp = conn.getresponse()
+                data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 200)
+                self.assertIn("html_report", data)
+                conn.close()
+
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                conn.request("GET", f"/reports/{data['html_report']}")
+                resp = conn.getresponse()
+                body = resp.read().decode("utf-8")
+                self.assertEqual(resp.status, 200)
+                self.assertIn("Loopback Load Benchmark", body)
+                conn.close()
+
+                # Check summaries + /api/diff + DELETE
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                conn.request("GET", "/api/reports")
+                resp = conn.getresponse()
+                rep_data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(len(rep_data["summaries"]), 1)
+                conn.close()
+
+                jname = data["json_report"]
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                conn.request(
+                    "POST",
+                    "/api/diff",
+                    body=json.dumps({"baseline": jname, "current": jname}),
+                    headers={"Content-Type": "application/json"},
+                )
+                resp = conn.getresponse()
+                diff_data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(diff_data["overall_delta"], 0)
+                self.assertEqual(diff_data["added_count"], 0)
+                conn.close()
+
+                stem = jname[:-5]
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                conn.request("DELETE", f"/api/reports/{stem}")
+                resp = conn.getresponse()
+                del_data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(len(del_data["deleted"]), 3)
+                conn.close()
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_dep_and_ci_audit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "package.json").write_text(
+                json.dumps(
+                    {
+                        "dependencies": {"left-pad": "latest", "bad": "http://insecure.example/pkg.tgz"},
+                        "scripts": {"postinstall": "echo hi"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (root / "requirements.txt").write_text(
+                "--extra-index-url http://pypi.insecure.example/simple\nrequests\n",
+                encoding="utf-8",
+            )
+            wf_dir = root / ".github" / "workflows"
+            wf_dir.mkdir(parents=True)
+            (wf_dir / "ci.yml").write_text(
+                "permissions: write-all\n"
+                "jobs:\n"
+                "  build:\n"
+                "    runs-on: ubuntu-latest\n"
+                "    steps:\n"
+                "      - uses: actions/checkout@main\n"
+                "      - run: echo ${{ github.event.issue.title }}\n",
+                encoding="utf-8",
+            )
+            ids = {f.id for f in audit_dependencies_and_ci(root)}
+            self.assertIn("DEP_NPM_UNPINNED", ids)
+            self.assertIn("DEP_INSECURE_SOURCE", ids)
+            self.assertIn("DEP_NPM_LIFECYCLE_SCRIPT", ids)
+            self.assertIn("DEP_NPM_NO_LOCKFILE", ids)
+            self.assertIn("DEP_PIP_HTTP_INDEX", ids)
+            self.assertIn("DEP_PIP_UNPINNED", ids)
+            self.assertIn("CI_WRITE_ALL_PERMS", ids)
+            self.assertIn("CI_UNPINNED_ACTION_BRANCH", ids)
+            self.assertIn("CI_UNSAFE_EVENT_INTERP", ids)
+
+    def test_diff_and_asset_header_audit(self) -> None:
+        base = {
+            "target": "http://localhost/",
+            "overall_score": 70,
+            "scores": {"qa": 60, "security": 80},
+            "findings": [
+                {"category": "qa", "id": "A", "location": "/", "severity": "medium", "title": "Old"},
+                {"category": "qa", "id": "B", "location": "/", "severity": "low", "title": "Same"},
+            ],
+        }
+        curr = {
+            "target": "http://localhost/",
+            "overall_score": 85,
+            "scores": {"qa": 85, "security": 85},
+            "findings": [
+                {"category": "qa", "id": "B", "location": "/", "severity": "low", "title": "Same"},
+                {"category": "security", "id": "C", "location": "/", "severity": "info", "title": "New"},
+            ],
+        }
+        d = diff_reports(base, curr)
+        self.assertEqual(d["overall_delta"], 15)
+        self.assertEqual(d["added_count"], 1)
+        self.assertEqual(d["fixed_count"], 1)
+        self.assertEqual(d["unchanged_count"], 1)
+
+        asset_ids = {
+            f.id
+            for f in audit_static_asset_headers(
+                "http://localhost/banner.png",
+                "image",
+                {"content-length": str(200 * 1024)},
+                "http://localhost/",
+            )
+        }
+        self.assertIn("PERF_LEGACY_IMAGE_FORMAT", asset_ids)
+        self.assertIn("PERF_STATIC_NO_CACHE", asset_ids)
+
+
+if __name__ == "__main__":
+    unittest.main()
