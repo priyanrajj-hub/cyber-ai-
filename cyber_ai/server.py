@@ -438,8 +438,10 @@ def _make_handler(reports_dir: Path) -> type[BaseHTTPRequestHandler]:
                 return
 
             if path == "/api/models":
-                probe = "probe=1" in urlparse(self.path).query
-                self._send_json(200, catalog_payload(probe_local=probe))
+                q = urlparse(self.path).query
+                probe = "probe=1" in q
+                discover = "discover=1" in q
+                self._send_json(200, catalog_payload(probe_local=probe, discover=discover))
                 return
 
             if path == "/api/reports":

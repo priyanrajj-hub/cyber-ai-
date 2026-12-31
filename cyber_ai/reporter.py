@@ -62,6 +62,12 @@ def render_markdown(report: AuditReport) -> str:
             for c in correlations:
                 lines.append(f"- {c}")
             lines.append("")
+        quick_wins = report.ai_summary.get("quick_wins") or []
+        if quick_wins:
+            lines.append("### Quick Wins")
+            for q in quick_wins:
+                lines.append(f"- {q}")
+            lines.append("")
         standards = report.ai_summary.get("standards_mapped") or []
         if standards:
             lines.append("### OWASP / Standards Mapped")
@@ -196,6 +202,7 @@ def render_html(report: AuditReport) -> str:
     ai = report.ai_summary or {}
     priorities_html = "".join(f"<li>{esc(str(p))}</li>" for p in (ai.get("top_priorities") or []))
     corr_html = "".join(f"<li>{esc(str(c))}</li>" for c in (ai.get("correlations") or []))
+    qw_html = "".join(f"<li>{esc(str(q))}</li>" for q in (ai.get("quick_wins") or []))
     std_html = "".join(f"<li>{esc(str(s))}</li>" for s in (ai.get("standards_mapped") or []))
     ai_templates = ai.get("recommended_header_templates") or {}
     templates_html = "".join(
@@ -277,6 +284,7 @@ def render_html(report: AuditReport) -> str:
     <p>{esc(str(ai.get('executive_summary', '')))}</p>
     {"<h3>Top Priorities</h3><ul>" + priorities_html + "</ul>" if priorities_html else ""}
     {"<h3>Correlated Risks</h3><ul>" + corr_html + "</ul>" if corr_html else ""}
+    {"<h3>Quick Wins</h3><ul>" + qw_html + "</ul>" if qw_html else ""}
     {"<h3>OWASP / Standards Mapped</h3><ul>" + std_html + "</ul>" if std_html else ""}
     {templates_html}
   </section>

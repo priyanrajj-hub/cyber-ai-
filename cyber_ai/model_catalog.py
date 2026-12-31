@@ -227,12 +227,17 @@ SYSTEM "You are a defensive security compliance and posture analyst. Provide act
 }
 
 
+def _is_hosted() -> bool:
+    return bool(os.environ.get("VERCEL") or os.environ.get("SENTINEL_HOSTED"))
+
+
 def get_provider_status(probe_local: bool = False) -> dict[str, dict[str, Any]]:
     """Report provider readiness using boolean flags only (never returns secret key values)."""
+    hosted = _is_hosted()
     ollama_host = os.environ.get("OLLAMA_HOST", DEFAULT_ENDPOINTS["ollama"]).strip().rstrip("/")
     local_tags: list[str] = []
     ollama_reachable = False
-    if probe_local:
+    if probe_local and not hosted:
         ollama_reachable, local_tags = probe_ollama_models(ollama_host, timeout=1.5)
 
     return {
@@ -243,13 +248,14 @@ def get_provider_status(probe_local: bool = False) -> dict[str, dict[str, Any]]:
             "env_var": None,
         },
         "ollama": {
-            "configured": ollama_reachable or bool(os.environ.get("OLLAMA_MODEL")),
-            "reachable": ollama_reachable if probe_local else None,
-            "base_url": ollama_host,
+            "configured": (not hosted) and (ollama_reachable or bool(os.environ.get("OLLAMA_MODEL"))),
+            "reachable": ollama_reachable if (probe_local and not hosted) else None,
+            "base_url": ollama_host if not hosted else None,
             "default_model": os.environ.get("OLLAMA_MODEL", DEFAULT_MODELS["ollama"]).strip(),
             "local_models": local_tags[:20],
             "privacy": "local-offline",
             "env_var": "OLLAMA_HOST / OLLAMA_MODEL",
+            "hosted_available": False,
         },
         "openai_compat": {
             "configured": bool(os.environ.get("OPENAI_COMPAT_BASE_URL", "").strip()),
@@ -288,6 +294,65 @@ def get_provider_status(probe_local: bool = False) -> dict[str, dict[str, Any]]:
     }
 
 
+def discover_free_models(timeout: float = 5.0) -> dict[str, Any]:
+    """Query public OpenRouter free models (and Groq active models if GROQ_API_KEY is set)."""
+    discovered: dict[str, list[dict[str, str]]] = {"openrouter_free": [], "groq_active": []}
+    errors: list[str] = []
+
+    # OpenRouter /api/v1/models is public (no key required).
+    try:
+        req = urllib.request.Request(
+            f"{DEFAULT_ENDPOINTS['openrouter']}/models",
+            method="GET",
+            headers={"Accept": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = json.loads(resp.read().decode("utf-8", errors="replace"))
+        for item in raw.get("data", []):
+            if not isinstance(item, dict):
+                continue
+            mid = str(item.get("id", ""))
+            pricing = item.get("pricing") or {}
+            is_free = mid.endswith(":free") or (
+                str(pricing.get("prompt", "")) == "0" and str(pricing.get("completion", "")) == "0"
+            )
+            if is_free and mid:
+                discovered["openrouter_free"].append(
+                    {
+                        "id": mid,
+                        "name": str(item.get("name", mid))[:80],
+                        "context": str(item.get("context_length", "")),
+                    }
+                )
+        discovered["openrouter_free"] = discovered["openrouter_free"][:25]
+    except Exception as exc:
+        errors.append(f"openrouter discovery failed: {type(exc).__name__}")
+
+    groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+    if groq_key:
+        try:
+            req = urllib.request.Request(
+                f"{DEFAULT_ENDPOINTS['groq']}/models",
+                method="GET",
+                headers={"Authorization": f"Bearer {groq_key}", "Accept": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = json.loads(resp.read().decode("utf-8", errors="replace"))
+            for item in raw.get("data", []):
+                if isinstance(item, dict) and item.get("id"):
+                    mid = str(item["id"])
+                    if "whisper" in mid.lower() or "tts" in mid.lower() or "guard" in mid.lower():
+                        continue
+                    discovered["groq_active"].append(
+                        {"id": mid, "name": mid, "context": str(item.get("context_window", ""))}
+                    )
+            discovered["groq_active"] = discovered["groq_active"][:20]
+        except Exception as exc:
+            errors.append(f"groq discovery failed: {type(exc).__name__}")
+
+    return {"discovered": discovered, "errors": errors}
+
+
 def probe_ollama_models(host: str | None = None, timeout: float = 1.0) -> tuple[bool, list[str]]:
     """Return (reachable, model_names) from a local Ollama server's /api/tags endpoint."""
     base = (host or os.environ.get("OLLAMA_HOST", DEFAULT_ENDPOINTS["ollama"])).strip().rstrip("/")
@@ -313,9 +378,13 @@ def get_modelfile_template(alias: str) -> str:
     return MODELFILE_TEMPLATES[key]
 
 
-def catalog_payload(probe_local: bool = False) -> dict[str, Any]:
-    return {
+def catalog_payload(probe_local: bool = False, discover: bool = False) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "hosted": _is_hosted(),
         "providers": get_provider_status(probe_local=probe_local),
         "models": [m.to_dict() for m in DEFENSIVE_MODEL_CATALOG],
         "modelfile_aliases": sorted(MODELFILE_TEMPLATES),
     }
+    if discover:
+        out.update(discover_free_models())
+    return out

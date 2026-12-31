@@ -38,6 +38,38 @@ def validate_url(url: str) -> str:
     return normalized
 
 
+def is_public_url(url: str) -> tuple[bool, str]:
+    """Return (True, reason) only if every resolved address is globally routable (anti-SSRF)."""
+    parsed = urllib.parse.urlsplit(url)
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        return False, "Missing hostname."
+    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+        return False, f"Blocked non-public hostname '{host}'."
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            return False, f"Blocked non-public IP address {ip}."
+        return True, f"Public IP {ip}"
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except OSError as exc:
+        return False, f"DNS resolution failed for '{host}': {exc}"
+    if not infos:
+        return False, f"No addresses resolved for '{host}'."
+    for info in infos:
+        ip_str = info[4][0].split("%")[0]
+        try:
+            ip = ipaddress.ip_address(ip_str)
+        except ValueError:
+            return False, f"Non-IP address resolved for '{host}': {ip_str}"
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            return False, f"Host '{host}' resolves to non-public address {ip_str}."
+    return True, f"Host '{host}' resolves to public IP(s)."
+
+
 def is_loopback_url(url: str) -> tuple[bool, str]:
     """Return (True, reason) only if the URL resolves exclusively to loopback addresses."""
     parsed = urllib.parse.urlsplit(url)
@@ -157,6 +189,7 @@ def _single_request(
     timeout: float = DEFAULT_TIMEOUT,
     accept_encoding: str = "gzip, deflate",
     read_body: bool = True,
+    block_private_ips: bool = False,
 ) -> tuple[int, list[tuple[str, str]], bytes, bytes, TimingMetrics, TLSInfo | None]:
     parsed = urllib.parse.urlsplit(url)
     scheme = parsed.scheme
@@ -177,6 +210,12 @@ def _single_request(
         t_dns0 = time.perf_counter()
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
         timing.dns_ms = round((time.perf_counter() - t_dns0) * 1000.0, 2)
+        if block_private_ips:
+            for info in infos:
+                ip_str = info[4][0].split("%")[0]
+                ip = ipaddress.ip_address(ip_str)
+                if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+                    raise ValueError(f"Blocked non-public address {ip_str} (hosted anti-SSRF guard).")
         family, socktype, proto, _, sockaddr = infos[0]
 
         # 2. TCP
@@ -267,15 +306,24 @@ def fetch_page(
     url: str,
     timeout: float = DEFAULT_TIMEOUT,
     max_redirects: int = MAX_REDIRECTS,
+    block_private_ips: bool = False,
 ) -> PageSnapshot:
     """Safely fetch a page with bounded redirect tracking and full timing/TLS telemetry."""
     current = validate_url(url)
+    if block_private_ips:
+        pub, reason = is_public_url(current)
+        if not pub:
+            t = TimingMetrics(url=url, final_url=current, status_code=0, error=reason)
+            return PageSnapshot(
+                url=url, final_url=current, status_code=0, headers={}, raw_headers=[],
+                body=b"", text="", timing=t, error=reason,
+            )
     chain: list[dict[str, Any]] = []
     total_ms = 0.0
 
     for step in range(max_redirects + 1):
         status, raw_headers, _raw_body, decoded, timing, tls_info = _single_request(
-            current, method="GET", timeout=timeout
+            current, method="GET", timeout=timeout, block_private_ips=block_private_ips
         )
         total_ms += timing.total_ms
         header_map = {k.lower(): v for k, v in raw_headers}
@@ -367,7 +415,9 @@ def fetch_page(
     raise RuntimeError("Unreachable redirect loop exit.")
 
 
-def check_http_to_https_redirect(url: str, timeout: float = 6.0) -> bool | None:
+def check_http_to_https_redirect(
+    url: str, timeout: float = 6.0, block_private_ips: bool = False
+) -> bool | None:
     """Single passive check: does plain HTTP for this host redirect cleanly to HTTPS?"""
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme != "https" or not parsed.hostname:
@@ -377,7 +427,7 @@ def check_http_to_https_redirect(url: str, timeout: float = 6.0) -> bool | None:
         return None
     http_url = urllib.parse.urlunsplit(("http", parsed.netloc, parsed.path or "/", parsed.query, ""))
     status, raw_headers, _, _, timing, _ = _single_request(
-        http_url, method="HEAD", timeout=timeout, read_body=False
+        http_url, method="HEAD", timeout=timeout, read_body=False, block_private_ips=block_private_ips
     )
     if timing.error or status == 0:
         return None
@@ -389,18 +439,24 @@ def check_http_to_https_redirect(url: str, timeout: float = 6.0) -> bool | None:
     return False
 
 
-def check_resource_status(url: str, timeout: float = 8.0) -> tuple[int, str, dict[str, str]]:
+def check_resource_status(
+    url: str, timeout: float = 8.0, block_private_ips: bool = False
+) -> tuple[int, str, dict[str, str]]:
     """Check if a linked URL/asset responds cleanly (HEAD first, fallback GET without full read)."""
     try:
         target = validate_url(url)
     except ValueError as exc:
         return 0, str(exc), {}
+    if block_private_ips:
+        pub, reason = is_public_url(target)
+        if not pub:
+            return 0, reason, {}
     status, raw_headers, _, _, timing, _ = _single_request(
-        target, method="HEAD", timeout=timeout, read_body=False
+        target, method="HEAD", timeout=timeout, read_body=False, block_private_ips=block_private_ips
     )
     if timing.error or status in (403, 405, 501, 0):
         status, raw_headers, _, _, timing, _ = _single_request(
-            target, method="GET", timeout=timeout, read_body=False
+            target, method="GET", timeout=timeout, read_body=False, block_private_ips=block_private_ips
         )
     header_map = {k.lower(): v for k, v in raw_headers}
     if status in (301, 302, 303, 307, 308) and header_map.get("location"):
@@ -408,7 +464,7 @@ def check_resource_status(url: str, timeout: float = 8.0) -> tuple[int, str, dic
         try:
             next_valid = validate_url(next_url)
             status, raw_headers, _, _, timing, _ = _single_request(
-                next_valid, method="HEAD", timeout=timeout, read_body=False
+                next_valid, method="HEAD", timeout=timeout, read_body=False, block_private_ips=block_private_ips
             )
             header_map = {k.lower(): v for k, v in raw_headers}
         except ValueError:

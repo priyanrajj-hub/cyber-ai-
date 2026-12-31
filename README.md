@@ -101,6 +101,18 @@ py -3.13 -m cyber_ai code . --ai-provider groq --ai-model llama-3.1-8b-instant
 py -3.13 -m cyber_ai code . --ai-provider openai_compat --ai-base-url http://127.0.0.1:1234/v1 --ai-model foundation-sec-8b-instruct
 ```
 
+## Deploy to Vercel (Hosted Passive URL Mode)
+
+SentinelAudit includes a pure-stdlib Vercel Python Function at `api/index.py` configured via `vercel.json`:
+- Automatically enforces anti-SSRF blocking (private, loopback, link-local/metadata IPs blocked on initial fetch, redirects, `robots.txt`, and asset checks).
+- Disables local `code_dir` scanning and loopback benchmarking on hosted deployments (use the CLI locally for those).
+- Bounds requests to max 6 pages / 15 assets with inline HTML/MD/JSON downloads and live OpenRouter `:free` discovery.
+- Set any free-tier keys (`GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`, `HF_TOKEN`) as **Secret** environment variables in Vercel Project Settings for automatic multi-provider failover.
+
+```powershell
+vercel --prod
+```
+
 ## Run Tests
 
 ```powershell

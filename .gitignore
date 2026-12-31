@@ -6,4 +6,5 @@ dist/
 build/
 reports/
 .env
+.vercel/
 .pytest_cache/

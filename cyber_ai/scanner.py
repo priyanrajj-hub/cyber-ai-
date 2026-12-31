@@ -26,10 +26,12 @@ MAX_CRAWL_PAGES = 50
 MAX_ASSET_CHECKS = 50
 
 
-def _load_robots_parser(start_url: str) -> tuple[urllib.robotparser.RobotFileParser | None, str]:
+def _load_robots_parser(
+    start_url: str, block_private_ips: bool = False
+) -> tuple[urllib.robotparser.RobotFileParser | None, str]:
     parsed = urllib.parse.urlsplit(start_url)
     robots_url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, "/robots.txt", "", ""))
-    snap = fetch_page(robots_url, timeout=6.0, max_redirects=2)
+    snap = fetch_page(robots_url, timeout=6.0, max_redirects=2, block_private_ips=block_private_ips)
     if snap.error or snap.status_code != 200 or not snap.text:
         return None, ""
     rp = urllib.robotparser.RobotFileParser()
@@ -52,6 +54,8 @@ def run_audit(
     ai_provider: str | None = None,
     ai_base_url: str | None = None,
     respect_robots: bool = True,
+    block_private_ips: bool = False,
+    request_timeout: float = 12.0,
 ) -> AuditReport:
     if not url and not code_dir:
         raise ValueError("Provide at least one target: --url and/or --code-dir.")
@@ -71,7 +75,7 @@ def run_audit(
         assets_to_check: dict[str, tuple[str, str]] = {}
         robots_parser: urllib.robotparser.RobotFileParser | None = None
         if respect_robots:
-            robots_parser, robots_note = _load_robots_parser(start_url)
+            robots_parser, robots_note = _load_robots_parser(start_url, block_private_ips=block_private_ips)
             if robots_note:
                 report.notes.append(robots_note)
 
@@ -84,10 +88,12 @@ def run_audit(
                 continue
             visited.add(current)
 
-            snapshot = fetch_page(current)
+            snapshot = fetch_page(current, timeout=request_timeout, block_private_ips=block_private_ips)
             is_primary = len(visited) == 1
             if is_primary:
-                snapshot.http_to_https_redirect = check_http_to_https_redirect(snapshot.final_url)
+                snapshot.http_to_https_redirect = check_http_to_https_redirect(
+                    snapshot.final_url, timeout=min(request_timeout, 6.0), block_private_ips=block_private_ips
+                )
                 report.tls_info = snapshot.tls
 
             report.timings.append(snapshot.timing)
@@ -125,7 +131,12 @@ def run_audit(
         if assets_to_check:
             with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
                 fut_map = {
-                    pool.submit(check_resource_status, asset_url): (asset_url, meta)
+                    pool.submit(
+                        check_resource_status,
+                        asset_url,
+                        timeout=min(request_timeout, 8.0),
+                        block_private_ips=block_private_ips,
+                    ): (asset_url, meta)
                     for asset_url, meta in assets_to_check.items()
                 }
                 for fut in concurrent.futures.as_completed(fut_map):

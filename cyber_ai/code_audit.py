@@ -345,7 +345,7 @@ def audit_code_directory(code_dir: str | Path, max_files: int = MAX_FILES) -> tu
 
             lines = content.splitlines()
             for idx, line in enumerate(lines, start=1):
-                if len(line) > 2000:
+                if len(line) > 2000 or "sentinel-ignore" in line:
                     continue
                 if TODO_RE.search(line):
                     todo_count += 1

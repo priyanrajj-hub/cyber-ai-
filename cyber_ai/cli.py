@@ -74,6 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     models_cmd = sub.add_parser("models", help="List curated free/open-weight defensive security models and provider status.")
     models_cmd.add_argument("--probe-local", action="store_true", help="Check local Ollama server (127.0.0.1:11434) for pulled models.")
+    models_cmd.add_argument("--discover", action="store_true", help="Query live public free models from OpenRouter (and Groq if key set).")
     models_cmd.add_argument("--json", action="store_true", help="Print JSON output.")
     models_cmd.add_argument("--modelfile", help="Print a ready-to-use Ollama Modelfile template for a supported alias.")
 
@@ -133,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.modelfile:
                 print(get_modelfile_template(args.modelfile))
                 return 0
-            data = catalog_payload(probe_local=args.probe_local)
+            data = catalog_payload(probe_local=args.probe_local, discover=args.discover)
             if args.json:
                 print(json.dumps(data, indent=2))
                 return 0
@@ -146,6 +147,15 @@ def main(argv: list[str] | None = None) -> int:
             for m in data["models"]:
                 print(f"  - {m['alias']:24s} {m['name']} [{m['source']}] — {m['model_id']}")
                 print(f"      {m['focus']} | {m['memory_hint']} | {m['privacy']}")
+            disc = data.get("discovered") or {}
+            if disc.get("openrouter_free"):
+                print(f"\nLive OpenRouter :free models ({len(disc['openrouter_free'])}):")
+                for item in disc["openrouter_free"][:12]:
+                    print(f"  - {item['id']} (ctx={item.get('context') or 'n/a'})")
+            if disc.get("groq_active"):
+                print(f"\nLive Groq active models ({len(disc['groq_active'])}):")
+                for item in disc["groq_active"][:12]:
+                    print(f"  - {item['id']} (ctx={item.get('context') or 'n/a'})")
             print(f"\nModelfile templates available: {', '.join(data['modelfile_aliases'])}")
             print("Example: cyber-ai models --modelfile foundation-sec-instruct")
             return 0

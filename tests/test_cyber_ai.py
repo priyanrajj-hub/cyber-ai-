@@ -9,11 +9,16 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from cyber_ai.ai_analyst import _extract_json_object, analyze_report
+from cyber_ai.ai_analyst import (
+    _build_redacted_digest,
+    _extract_json_object,
+    analyze_report,
+    clear_ai_cache,
+)
 from cyber_ai.code_audit import audit_code_directory
 from cyber_ai.dep_audit import audit_dependencies_and_ci
 from cyber_ai.diff import diff_reports
-from cyber_ai.http_client import is_loopback_url, validate_url
+from cyber_ai.http_client import is_loopback_url, is_public_url, validate_url
 from cyber_ai.load_bench import run_loopback_benchmark
 from cyber_ai.model_catalog import catalog_payload, get_modelfile_template
 from cyber_ai.models import AuditReport, Finding
@@ -219,7 +224,7 @@ class CyberAITestSuite(unittest.TestCase):
             (root / "app.py").write_text(
                 "import subprocess, yaml\n"
                 f'AWS = "{fake_aws}"\n'
-                f'api_key = "{fake_secret}"\n'
+                f'api_key = "{fake_secret}"\n'  # sentinel-ignore
                 'def run(x):\n'
                 '    subprocess.run("echo " + x, shell=True)\n'
                 '    yaml.load(x)\n'
@@ -490,6 +495,122 @@ class CyberAITestSuite(unittest.TestCase):
         self.assertEqual(rep.scores, {"qa": 0})
         self.assertNotIn("security", rep.scores)
         self.assertNotIn("performance", rep.scores)
+
+    def test_ssrf_guard_compact_digest_cache_and_failover(self) -> None:
+        # 1. Anti-SSRF public URL check
+        self.assertFalse(is_public_url("http://127.0.0.1:8080/")[0])
+        self.assertFalse(is_public_url("http://localhost:3000/")[0])
+        self.assertFalse(is_public_url("http://169.254.169.254/latest/meta-data/")[0])
+        self.assertFalse(is_public_url("http://10.0.0.1/")[0])
+        self.assertFalse(is_public_url("http://192.168.1.5/")[0])
+
+        # 2. Compact grouped digest merges duplicate rules
+        rep = AuditReport(target="https://example.com/")
+        rep.pages_scanned = 1
+        for idx in range(5):
+            rep.findings.append(
+                Finding(
+                    id="QA_IMG_MISSING_ALT",
+                    category="qa",
+                    severity="medium",
+                    title="Missing alt",
+                    description="d",
+                    location=f"https://example.com/p{idx}",
+                    remediation="Add alt",
+                )
+            )
+        rep.finalize()
+        digest = _build_redacted_digest(rep)
+        self.assertEqual(len(digest["rules"]), 1)
+        self.assertEqual(digest["rules"][0]["count"], 5)
+        self.assertEqual(len(digest["rules"][0]["samples"]), 3)
+
+        # 3. Cache hit + auto failover chain
+        clear_ai_cache()
+        calls = {"count": 0}
+
+        class _CacheHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:
+                return
+
+            def do_POST(self) -> None:
+                calls["count"] += 1
+                _ = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                b = json.dumps(
+                    {
+                        "choices": [
+                            {
+                                "message": {
+                                    "content": '{"executive_summary":"Cached ok","top_priorities":["Alt text"],"correlations":[],"quick_wins":["Add alt"]}'
+                                }
+                            }
+                        ]
+                    }
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _CacheHandler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            r1 = analyze_report(
+                rep, use_ai=True, provider="openai_compat", model="m1", base_url=f"http://127.0.0.1:{port}/v1"
+            )
+            r2 = analyze_report(
+                rep, use_ai=True, provider="openai_compat", model="m1", base_url=f"http://127.0.0.1:{port}/v1"
+            )
+            self.assertFalse(r1["cached"])
+            self.assertTrue(r2["cached"])
+            self.assertEqual(calls["count"], 1)
+            self.assertEqual(r1["quick_wins"], ["Add alt"])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        # 4. Hosted Vercel handler guards (no SSRF / no local code_dir / no bench)
+        prev_hosted = os.environ.get("SENTINEL_HOSTED")
+        import api.index as vercel_api
+
+        srv2 = ThreadingHTTPServer(("127.0.0.1", 0), vercel_api.handler)
+        vport = srv2.server_address[1]
+        threading.Thread(target=srv2.serve_forever, daemon=True).start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", vport, timeout=10)
+            conn.request("GET", "/api/health")
+            resp = conn.getresponse()
+            hdata = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(resp.status, 200)
+            self.assertTrue(hdata["hosted_guards"])
+            conn.close()
+
+            for payload in (
+                {"url": "http://127.0.0.1:8080/"},
+                {"url": "http://169.254.169.254/latest/meta-data/"},
+                {"code_dir": "."},
+                {"url": "https://example.com", "run_bench": True},
+            ):
+                conn = http.client.HTTPConnection("127.0.0.1", vport, timeout=10)
+                conn.request(
+                    "POST",
+                    "/api/scan",
+                    body=json.dumps(payload),
+                    headers={"Content-Type": "application/json"},
+                )
+                resp = conn.getresponse()
+                resp.read()
+                self.assertEqual(resp.status, 400, f"Expected 400 for {payload}")
+                conn.close()
+        finally:
+            srv2.shutdown()
+            srv2.server_close()
+            if prev_hosted is None:
+                os.environ.pop("SENTINEL_HOSTED", None)
+            else:
+                os.environ["SENTINEL_HOSTED"] = prev_hosted
 
     def test_multi_provider_ai_analyst_and_catalog(self) -> None:
         # 1. Reasoning <think> block + markdown fence stripping
