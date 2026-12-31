@@ -461,6 +461,36 @@ class CyberAITestSuite(unittest.TestCase):
         self.assertIn("PERF_LEGACY_IMAGE_FORMAT", asset_ids)
         self.assertIn("PERF_STATIC_NO_CACHE", asset_ids)
 
+    def test_unreachable_url_never_scores_100_security_or_perf(self) -> None:
+        from cyber_ai.models import TimingMetrics
+
+        rep = AuditReport(target="http://127.0.0.1:1/")
+        rep.pages_scanned = 1
+        rep.timings.append(
+            TimingMetrics(
+                url="http://127.0.0.1:1/",
+                final_url="http://127.0.0.1:1/",
+                status_code=0,
+                error="ConnectionRefusedError: refused",
+            )
+        )
+        rep.findings.append(
+            Finding(
+                id="QA_FETCH_FAILED",
+                category="qa",
+                severity="high",
+                title="Failed to fetch page",
+                description="refused",
+                location="http://127.0.0.1:1/",
+                remediation="Start server",
+            )
+        )
+        rep.finalize()
+        self.assertEqual(rep.overall_score, 0)
+        self.assertEqual(rep.scores, {"qa": 0})
+        self.assertNotIn("security", rep.scores)
+        self.assertNotIn("performance", rep.scores)
+
     def test_multi_provider_ai_analyst_and_catalog(self) -> None:
         # 1. Reasoning <think> block + markdown fence stripping
         parsed = _extract_json_object(

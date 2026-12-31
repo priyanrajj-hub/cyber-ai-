@@ -158,7 +158,12 @@ class AuditReport:
 
         scores: dict[str, int] = {}
         active_categories: list[str] = []
-        if self.pages_scanned > 0:
+        url_attempted = self.pages_scanned > 0
+        url_loaded = any(not t.error and t.status_code > 0 for t in self.timings)
+        if url_attempted and not url_loaded:
+            # Target could not be reached: never report 100/100 for uninspected categories.
+            scores["qa"] = 0
+        elif url_loaded:
             active_categories.extend(["qa", "security", "performance"])
         if self.files_scanned > 0:
             active_categories.append("code")
@@ -182,7 +187,9 @@ class AuditReport:
             scores[cat] = max(0, 100 - min(penalty, 100))
 
         self.scores = scores
-        if scores:
+        if url_attempted and not url_loaded and self.files_scanned == 0:
+            self.overall_score = 0
+        elif scores:
             self.overall_score = round(sum(scores.values()) / len(scores))
         else:
             self.overall_score = 100
