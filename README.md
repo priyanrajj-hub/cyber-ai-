@@ -34,9 +34,9 @@ This tool is strictly **defensive**:
    - Python AST checks (`eval`/`exec`, `subprocess(..., shell=True)`, `yaml.load`, `pickle.load`, `hashlib.md5`/`sha1`, SQL f-strings, `verify=False`, `debug=True`, bare `except: pass`, syntax errors) plus JS/TS sinks and redacted secret patterns.
    - Manifest & lockfile checks (`package.json`, `requirements*.txt`) for unpinned deps, HTTP sources, lifecycle install scripts, and missing lockfiles.
    - GitHub Actions workflow checks (`.github/workflows/*.yml`) for `write-all` permissions, mutable `@main`/`@master` action refs, and unsafe `${{ github.event.* }}` interpolation.
-6. **Report Regression Diff & AI Remediation Analyst (`diff.py`, `ai_analyst.py`)**
+6. **Report Regression Diff & Multi-Model AI Remediation Analyst (`diff.py`, `model_catalog.py`, `ai_analyst.py`)**
    - Compares any two saved JSON runs (`cyber-ai diff old.json new.json` or inside the dashboard) for score deltas, new regressions, and resolved fixes.
-   - Uses Gemini (`GEMINI_API_KEY`) on **redacted structured findings only**, or automatically falls back to a deterministic offline analyst with header-hardening templates (Nginx, Vercel, Express/Helmet).
+   - Supports **local open-weight models** (Ollama, LM Studio, llama.cpp, vLLM) and **free-tier APIs** (Groq, OpenRouter `:free`, Hugging Face Router, Gemini AI Studio) — strips `<think>...</think>` reasoning blocks and sends **redacted structured findings only**. Automatically falls back to the deterministic offline analyst with OWASP mappings and header templates (Nginx, Vercel, Express/Helmet).
 
 ## Quickstart
 
@@ -65,11 +65,40 @@ py -3.13 -m playwright install chromium
 py -3.13 -m cyber_ai scan --url http://127.0.0.1:3000 --browser
 ```
 
-Optional Gemini AI synthesis:
+## Free & Open-Weight Defensive Cybersecurity Models
+
+List the full catalog and check configured backends (never prints secret values):
 
 ```powershell
-$env:GEMINI_API_KEY = "<your-key>"
-py -3.13 -m cyber_ai scan --url https://example.com
+py -3.13 -m cyber_ai models --probe-local
+py -3.13 -m cyber_ai models --modelfile foundation-sec-instruct
+```
+
+Supported providers (`--ai-provider`):
+- **`ollama`** (local/offline, zero API cost): `qwen3.5`, `llama3.1:8b`, or GGUF imports of **Cisco `fdtn-ai/Foundation-Sec-8B-Instruct`**, **`fdtn-ai/Foundation-Sec-8B-Reasoning`**, **`IMPERUM/Imperum-CybersecurityLLM-v1.0-GGUF`**, **`ZySec-AI/SecurityLLM`**.
+- **`openai_compat`** (`OPENAI_COMPAT_BASE_URL`): LM Studio (`http://127.0.0.1:1234/v1`), `llama.cpp` server, `vLLM`.
+- **`openrouter`** (`OPENROUTER_API_KEY`): rotating `:free` router (`openrouter/free`).
+- **`groq`** (`GROQ_API_KEY`): fast LPU free tier (`llama-3.1-8b-instant`).
+- **`huggingface`** (`HF_TOKEN`): Hugging Face Inference Router (`router.huggingface.co/v1`).
+- **`gemini`** (`GEMINI_API_KEY`): Google AI Studio free tier (`gemini-2.5-flash`).
+- **`offline`**: deterministic rule engine with OWASP mappings (zero network, zero model needed).
+
+> **Privacy note:** Free cloud tiers may apply rate limits and vendor training policies (notably Google AI Studio free tier). For sensitive repositories or internal URLs, use **local Ollama / LM Studio** or `offline` mode. All providers receive redacted finding metadata only — never raw secrets.
+
+```powershell
+# Run with local Ollama open-weight model
+py -3.13 -m cyber_ai scan --url http://127.0.0.1:3000 --ai-provider ollama --ai-model qwen3.5
+
+# Run with OpenRouter free tier
+$env:OPENROUTER_API_KEY = "<your-key>"
+py -3.13 -m cyber_ai scan --url https://example.com --ai-provider openrouter --ai-model openrouter/free
+
+# Run with Groq free tier
+$env:GROQ_API_KEY = "<your-key>"
+py -3.13 -m cyber_ai code . --ai-provider groq --ai-model llama-3.1-8b-instant
+
+# Run with LM Studio / llama.cpp OpenAI-compatible server
+py -3.13 -m cyber_ai code . --ai-provider openai_compat --ai-base-url http://127.0.0.1:1234/v1 --ai-model foundation-sec-8b-instruct
 ```
 
 ## Run Tests

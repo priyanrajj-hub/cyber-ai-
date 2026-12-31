@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 from .diff import diff_reports
 from .load_bench import run_loopback_benchmark
+from .model_catalog import catalog_payload
 from .reporter import safe_slug, write_reports
 from .scanner import run_audit
 
@@ -85,11 +86,30 @@ INDEX_HTML = """<!DOCTYPE html>
           <input id="benchConc" name="benchConc" type="number" min="1" max="20" value="5">
         </div>
       </div>
+      <div class="row">
+        <div>
+          <label for="aiProvider">AI Backend (open-weight / free)</label>
+          <select id="aiProvider">
+            <option value="auto">auto (Ollama &gt; Groq &gt; OpenRouter &gt; HF &gt; Gemini &gt; offline)</option>
+            <option value="offline">offline (deterministic rules)</option>
+            <option value="ollama">ollama (local open weights)</option>
+            <option value="openrouter">openrouter (:free router)</option>
+            <option value="groq">groq (fast free tier)</option>
+            <option value="huggingface">huggingface (router API)</option>
+            <option value="gemini">gemini (AI Studio free tier)</option>
+            <option value="openai_compat">openai_compat (LM Studio / llama.cpp / vLLM)</option>
+          </select>
+        </div>
+        <div>
+          <label for="aiModel">AI Model Override (optional)</label>
+          <input id="aiModel" type="text" placeholder="e.g. qwen3.5, openrouter/free, llama-3.1-8b-instant">
+        </div>
+      </div>
       <div class="checks">
         <label style="display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;color:var(--text)"><input type="checkbox" id="useBrowser"> Playwright browser check</label>
         <label style="display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;color:var(--text)"><input type="checkbox" id="runBench"> Loopback load benchmark</label>
         <label style="display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;color:var(--text)"><input type="checkbox" id="respectRobots" checked> Respect robots.txt</label>
-        <label style="display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;color:var(--text)"><input type="checkbox" id="useAi" checked> AI summary (if GEMINI_API_KEY set)</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;color:var(--text)"><input type="checkbox" id="useAi" checked> Enable AI summary</label>
       </div>
       <button id="submitBtn" type="submit">Start Defensive Audit</button>
       <div id="status" class="status"></div>
@@ -120,6 +140,18 @@ INDEX_HTML = """<!DOCTYPE html>
           <tr><th>Target</th><th>Score</th><th>C / H / M / L</th><th>Generated</th><th>Files</th><th>Action</th></tr>
         </thead>
         <tbody id="reportsBody"><tr><td colspan="6" class="muted">Loading...</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Free &amp; Open-Weight Defensive Models</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Model</th><th>ID / Source</th><th>Focus</th><th>Memory / Tier</th></tr>
+        </thead>
+        <tbody id="modelsBody"><tr><td colspan="4" class="muted">Loading...</td></tr></tbody>
       </table>
     </div>
   </section>
@@ -247,6 +279,8 @@ INDEX_HTML = """<!DOCTYPE html>
         use_browser: document.getElementById('useBrowser').checked,
         respect_robots: document.getElementById('respectRobots').checked,
         use_ai: document.getElementById('useAi').checked,
+        ai_provider: document.getElementById('aiProvider').value,
+        ai_model: document.getElementById('aiModel').value.trim() || null,
       };
       const res = await fetch('/api/scan', {
         method: 'POST',
@@ -276,7 +310,24 @@ INDEX_HTML = """<!DOCTYPE html>
     }
   });
 
+  async function loadModels() {
+    const body = document.getElementById('modelsBody');
+    const res = await fetch('/api/models');
+    const data = await res.json();
+    body.innerHTML = '';
+    for (const m of (data.models || [])) {
+      const tr = document.createElement('tr');
+      const td1 = document.createElement('td'); td1.textContent = m.name; td1.style.fontWeight = '600';
+      const td2 = document.createElement('td'); td2.textContent = m.model_id + ' (' + m.source + ')';
+      const td3 = document.createElement('td'); td3.textContent = m.focus;
+      const td4 = document.createElement('td'); td4.className = 'muted'; td4.textContent = m.memory_hint + ' / ' + m.privacy;
+      tr.append(td1, td2, td3, td4);
+      body.appendChild(tr);
+    }
+  }
+
   loadReports();
+  loadModels();
 </script>
 </body>
 </html>"""
@@ -386,6 +437,11 @@ def _make_handler(reports_dir: Path) -> type[BaseHTTPRequestHandler]:
                 self._send_json(200, {"status": "ok", "mode": "defensive-local"})
                 return
 
+            if path == "/api/models":
+                probe = "probe=1" in urlparse(self.path).query
+                self._send_json(200, catalog_payload(probe_local=probe))
+                return
+
             if path == "/api/reports":
                 files, summaries = _collect_summaries(reports_dir)
                 self._send_json(200, {"reports": files, "summaries": summaries})
@@ -455,6 +511,9 @@ def _make_handler(reports_dir: Path) -> type[BaseHTTPRequestHandler]:
                         bench_requests=int(body.get("bench_requests", 40)),
                         bench_concurrency=int(body.get("bench_concurrency", 5)),
                         use_ai=bool(body.get("use_ai", True)),
+                        ai_provider=body.get("ai_provider") or None,
+                        ai_model=body.get("ai_model") or None,
+                        ai_base_url=body.get("ai_base_url") or None,
                         respect_robots=bool(body.get("respect_robots", True)),
                     )
                     stamp = time.strftime("%Y%m%d_%H%M%S")

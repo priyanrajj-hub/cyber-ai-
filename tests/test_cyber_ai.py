@@ -2,17 +2,21 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from cyber_ai.ai_analyst import _extract_json_object, analyze_report
 from cyber_ai.code_audit import audit_code_directory
 from cyber_ai.dep_audit import audit_dependencies_and_ci
 from cyber_ai.diff import diff_reports
 from cyber_ai.http_client import is_loopback_url, validate_url
 from cyber_ai.load_bench import run_loopback_benchmark
+from cyber_ai.model_catalog import catalog_payload, get_modelfile_template
+from cyber_ai.models import AuditReport, Finding
 from cyber_ai.perf_audit import audit_static_asset_headers
 from cyber_ai.reporter import render_html, write_reports
 from cyber_ai.scanner import run_audit
@@ -327,6 +331,25 @@ class CyberAITestSuite(unittest.TestCase):
                 conn.close()
 
                 # Check summaries + /api/diff + DELETE
+                prev_groq = os.environ.get("GROQ_API_KEY")
+                os.environ["GROQ_API_KEY"] = "test-sentinel-never-leak"
+                try:
+                    conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                    conn.request("GET", "/api/models")
+                    resp = conn.getresponse()
+                    raw_models = resp.read().decode("utf-8")
+                    mdata = json.loads(raw_models)
+                    self.assertEqual(resp.status, 200)
+                    self.assertGreaterEqual(len(mdata["models"]), 8)
+                    self.assertTrue(mdata["providers"]["groq"]["configured"])
+                    self.assertNotIn("test-sentinel-never-leak", raw_models)
+                    conn.close()
+                finally:
+                    if prev_groq is None:
+                        os.environ.pop("GROQ_API_KEY", None)
+                    else:
+                        os.environ["GROQ_API_KEY"] = prev_groq
+
                 conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
                 conn.request("GET", "/api/reports")
                 resp = conn.getresponse()
@@ -437,6 +460,122 @@ class CyberAITestSuite(unittest.TestCase):
         }
         self.assertIn("PERF_LEGACY_IMAGE_FORMAT", asset_ids)
         self.assertIn("PERF_STATIC_NO_CACHE", asset_ids)
+
+    def test_multi_provider_ai_analyst_and_catalog(self) -> None:
+        # 1. Reasoning <think> block + markdown fence stripping
+        parsed = _extract_json_object(
+            '<think>analyzing findings</think>\n```json\n'
+            '{"executive_summary":"Hardening ok","top_priorities":["Fix CSP"],"correlations":[],"quick_wins":["Add nosniff"]}\n'
+            "```"
+        )
+        self.assertEqual(parsed["executive_summary"], "Hardening ok")
+
+        # 2. Catalog & Modelfile templates
+        cat = catalog_payload(probe_local=False)
+        aliases = {m["alias"] for m in cat["models"]}
+        self.assertIn("foundation-sec-instruct", aliases)
+        self.assertIn("foundation-sec-reasoning", aliases)
+        self.assertIn("openrouter-free", aliases)
+        self.assertIn("FROM ./Foundation-Sec-8B-Instruct", get_modelfile_template("foundation-sec-instruct"))
+
+        # 3. Mock Ollama + OpenAI-compatible HTTP server
+        class _MockAIHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:
+                return
+
+            def do_GET(self) -> None:
+                if self.path == "/api/tags":
+                    b = json.dumps({"models": [{"name": "foundation-sec-8b"}]}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(b)))
+                    self.end_headers()
+                    self.wfile.write(b)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0"))
+                _ = self.rfile.read(length)
+                if self.path == "/api/chat":
+                    inner = (
+                        "<think>step 1</think>"
+                        '{"executive_summary":"Ollama summary","top_priorities":["Enable HSTS"],"correlations":[],"quick_wins":[]}'
+                    )
+                    b = json.dumps({"message": {"content": inner}}).encode("utf-8")
+                    self.send_response(200)
+                elif self.path == "/v1/chat/completions":
+                    inner = '{"executive_summary":"Compat summary","top_priorities":["Set CSP"],"correlations":[],"quick_wins":[]}'
+                    b = json.dumps({"choices": [{"message": {"content": inner}}]}).encode("utf-8")
+                    self.send_response(200)
+                elif self.path == "/fail/chat/completions":
+                    b = b'{"error":"bad key"}'
+                    self.send_response(500)
+                else:
+                    b = b"{}"
+                    self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _MockAIHandler)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            rep = AuditReport(target="http://127.0.0.1:9999/")
+            rep.pages_scanned = 1
+            rep.findings.append(
+                Finding(
+                    id="SEC_MISSING_CSP",
+                    category="security",
+                    severity="medium",
+                    title="Missing CSP",
+                    description="desc",
+                    location="http://127.0.0.1:9999/",
+                    remediation="Add CSP",
+                )
+            )
+            rep.finalize()
+
+            ollama_out = analyze_report(
+                rep, use_ai=True, provider="ollama", base_url=f"http://127.0.0.1:{port}"
+            )
+            self.assertEqual(ollama_out["provider"], "ollama:foundation-sec-8b")
+            self.assertEqual(ollama_out["executive_summary"], "Ollama summary")
+
+            compat_out = analyze_report(
+                rep,
+                use_ai=True,
+                provider="openai_compat",
+                model="imperum-sec",
+                base_url=f"http://127.0.0.1:{port}/v1",
+            )
+            self.assertEqual(compat_out["provider"], "openai_compat:imperum-sec")
+            self.assertEqual(compat_out["executive_summary"], "Compat summary")
+
+            old_key = os.environ.get("OPENAI_COMPAT_API_KEY")
+            os.environ["OPENAI_COMPAT_API_KEY"] = "demo-secret-value-xyz"
+            try:
+                fail_out = analyze_report(
+                    rep,
+                    use_ai=True,
+                    provider="openai_compat",
+                    base_url=f"http://127.0.0.1:{port}/fail",
+                )
+            finally:
+                if old_key is None:
+                    os.environ.pop("OPENAI_COMPAT_API_KEY", None)
+                else:
+                    os.environ["OPENAI_COMPAT_API_KEY"] = old_key
+            self.assertEqual(fail_out["provider"], "offline-deterministic")
+            self.assertIn("OWASP A05:2021 Security Misconfiguration", fail_out["standards_mapped"])
+            self.assertNotIn("demo-secret-value-xyz", json.dumps(fail_out))
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
 
 if __name__ == "__main__":

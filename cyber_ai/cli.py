@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .diff import diff_report_files
 from .load_bench import run_loopback_benchmark
+from .model_catalog import SUPPORTED_PROVIDERS, catalog_payload, get_modelfile_template
 from .reporter import safe_slug, write_reports
 from .scanner import run_audit
 from .server import serve
@@ -44,8 +45,15 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--bench", action="store_true", help="Run loopback-only latency benchmark (localhost/127.0.0.1/::1 only).")
     scan.add_argument("--bench-requests", type=int, default=40, help="Requests for loopback benchmark (1-200).")
     scan.add_argument("--bench-concurrency", type=int, default=5, help="Concurrency for loopback benchmark (1-20).")
-    scan.add_argument("--no-ai", action="store_true", help="Force deterministic offline analyst even if GEMINI_API_KEY is set.")
-    scan.add_argument("--ai-model", help="Override Gemini model (default: gemini-2.5-flash).")
+    scan.add_argument("--no-ai", action="store_true", help="Force deterministic offline analyst.")
+    scan.add_argument(
+        "--ai-provider",
+        choices=SUPPORTED_PROVIDERS,
+        default=None,
+        help="AI backend: auto, offline, ollama, openai_compat, groq, openrouter, huggingface, gemini.",
+    )
+    scan.add_argument("--ai-model", help="Override model ID (e.g. qwen3.5, openrouter/free, gemini-2.5-flash).")
+    scan.add_argument("--ai-base-url", help="Override base URL for ollama or openai_compat (e.g. http://127.0.0.1:1234/v1).")
     scan.add_argument("--ignore-robots", action="store_true", help="Ignore robots.txt Disallow rules during crawl.")
     scan.add_argument("--out-dir", default="./reports", help="Directory to write JSON/MD/HTML reports.")
     scan.add_argument("--name", help="Optional report filename stem.")
@@ -55,11 +63,19 @@ def build_parser() -> argparse.ArgumentParser:
     diff_cmd.add_argument("current", help="Path to newer current JSON report.")
     diff_cmd.add_argument("--json", action="store_true", help="Print full JSON diff payload.")
 
-    code = sub.add_parser("code", help="Shorthand for offline static code audit.")
+    code = sub.add_parser("code", help="Shorthand for offline static code, dependency, and CI hygiene audit.")
     code.add_argument("path", help="Local repository/directory path.")
     code.add_argument("--no-ai", action="store_true")
+    code.add_argument("--ai-provider", choices=SUPPORTED_PROVIDERS, default=None)
+    code.add_argument("--ai-model")
+    code.add_argument("--ai-base-url")
     code.add_argument("--out-dir", default="./reports")
     code.add_argument("--name")
+
+    models_cmd = sub.add_parser("models", help="List curated free/open-weight defensive security models and provider status.")
+    models_cmd.add_argument("--probe-local", action="store_true", help="Check local Ollama server (127.0.0.1:11434) for pulled models.")
+    models_cmd.add_argument("--json", action="store_true", help="Print JSON output.")
+    models_cmd.add_argument("--modelfile", help="Print a ready-to-use Ollama Modelfile template for a supported alias.")
 
     bench = sub.add_parser("bench", help="Run bounded concurrency latency benchmark on a loopback dev server.")
     bench.add_argument("url", help="Loopback URL (http://127.0.0.1:... or http://localhost:...).")
@@ -89,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
                 bench_concurrency=args.bench_concurrency,
                 use_ai=not args.no_ai,
                 ai_model=args.ai_model,
+                ai_provider=args.ai_provider,
+                ai_base_url=args.ai_base_url,
                 respect_robots=not args.ignore_robots,
             )
             stem = args.name or safe_slug(f"audit_{report.target}")
@@ -98,11 +116,38 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "code":
-            report = run_audit(code_dir=args.path, use_ai=not args.no_ai)
+            report = run_audit(
+                code_dir=args.path,
+                use_ai=not args.no_ai,
+                ai_model=args.ai_model,
+                ai_provider=args.ai_provider,
+                ai_base_url=args.ai_base_url,
+            )
             stem = args.name or safe_slug(f"code_{Path(args.path).name}")
             paths = write_reports(report, args.out_dir, stem=stem)
             _print_summary(report.to_dict())
             print(f"Reports written:\n  HTML: {paths['html']}\n  MD:   {paths['markdown']}\n  JSON: {paths['json']}")
+            return 0
+
+        if args.command == "models":
+            if args.modelfile:
+                print(get_modelfile_template(args.modelfile))
+                return 0
+            data = catalog_payload(probe_local=args.probe_local)
+            if args.json:
+                print(json.dumps(data, indent=2))
+                return 0
+            print("Providers (readiness only — secret values are never displayed):")
+            for name, info in data["providers"].items():
+                state = "READY" if info.get("configured") else "unset"
+                extra = f" | local={info['local_models']}" if info.get("local_models") else ""
+                print(f"  - {name:14s} [{state:5s}] default={info.get('default_model')} ({info.get('privacy')}){extra}")
+            print("\nCurated Free / Open-Weight Defensive Cybersecurity Models:")
+            for m in data["models"]:
+                print(f"  - {m['alias']:24s} {m['name']} [{m['source']}] — {m['model_id']}")
+                print(f"      {m['focus']} | {m['memory_hint']} | {m['privacy']}")
+            print(f"\nModelfile templates available: {', '.join(data['modelfile_aliases'])}")
+            print("Example: cyber-ai models --modelfile foundation-sec-instruct")
             return 0
 
         if args.command == "diff":

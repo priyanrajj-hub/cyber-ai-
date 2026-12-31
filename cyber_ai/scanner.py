@@ -49,6 +49,8 @@ def run_audit(
     bench_concurrency: int = 5,
     use_ai: bool = True,
     ai_model: str | None = None,
+    ai_provider: str | None = None,
+    ai_base_url: str | None = None,
     respect_robots: bool = True,
 ) -> AuditReport:
     if not url and not code_dir:
@@ -186,5 +188,11 @@ def run_audit(
         report.notes.extend(code_notes)
 
     report.finalize()
-    report.ai_summary = analyze_report(report, use_ai=use_ai, model=ai_model)
+    report.ai_summary = analyze_report(
+        report,
+        use_ai=use_ai,
+        model=ai_model,
+        provider=ai_provider,
+        base_url=ai_base_url,
+    )
     return report
