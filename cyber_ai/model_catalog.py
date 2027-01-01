@@ -26,13 +26,38 @@ DEFAULT_ENDPOINTS: dict[str, str] = {
 }
 
 DEFAULT_MODELS: dict[str, str] = {
-    "ollama": "llama3.1:8b",
+    "ollama": "qwen2.5-coder:7b",
     "groq": "llama-3.1-8b-instant",
     "openrouter": "openrouter/free",
     "huggingface": "meta-llama/Llama-3.1-8B-Instruct:fastest",
     "gemini": "gemini-2.5-flash",
     "openai_compat": "local-model",
 }
+
+NON_TEXT_MODEL_HINTS = ("lyria", "whisper", "tts", "audio", "embed", "rerank", "moderation", "vision-only")
+AVOID_AUTO_HINTS = ("humanizer", "heretic", "uncensored", "embed", "nomic", "bge", "mxbai", "whisper", "llava")
+SECURITY_MODEL_PRIORITY = (
+    "foundation-sec",
+    "imperum",
+    "zysec",
+    "primus",
+    "sentinelaudit",
+    "cyber",
+    "security",
+    "qwen2.5-coder",
+    "qwen3-coder",
+    "devstral",
+    "codestral",
+    "qwen3.5",
+    "qwen3",
+    "deepseek-r1",
+    "deepseek",
+    "llama3.3",
+    "llama3.1",
+    "llama3.2",
+    "gemma",
+    "mistral",
+)
 
 
 @dataclass(frozen=True)
@@ -90,6 +115,18 @@ DEFENSIVE_MODEL_CATALOG: tuple[ModelEntry, ...] = (
         defensive_note="Base checkpoint intended for fine-tuning rather than direct chat prompts.",
     ),
     ModelEntry(
+        alias="trendmicro-primus",
+        name="Trend Micro Primus Open Security Suite",
+        source="huggingface",
+        model_id="trendmicro-ailab/primus",
+        params="8B–32B (Qwen2.5-Coder / Llama families)",
+        license="Open weights / datasets (verify card)",
+        privacy="local-offline",
+        focus="Defensive code review, AppSec Q&A, security reasoning distillation",
+        memory_hint="~6–20 GB depending on checkpoint",
+        defensive_note="Open dataset & model collection for building local blue-team reviewers.",
+    ),
+    ModelEntry(
         alias="imperum-sec",
         name="Imperum-CybersecurityLLM-v1.0",
         source="huggingface",
@@ -126,16 +163,40 @@ DEFENSIVE_MODEL_CATALOG: tuple[ModelEntry, ...] = (
         defensive_note="Check exact HF repo card/quant availability before pulling.",
     ),
     ModelEntry(
+        alias="qwen2.5-coder-7b",
+        name="Qwen 2.5 Coder 7B (Ollama native)",
+        source="ollama",
+        model_id="qwen2.5-coder:7b",
+        params="7B",
+        license="Apache-2.0",
+        privacy="local-offline",
+        focus="Code remediation patches, CSP/header configs, Python/JS bug fixes",
+        memory_hint="~4.7 GB VRAM/RAM",
+        defensive_note="Best fast local default for generating accurate code/config fixes.",
+    ),
+    ModelEntry(
+        alias="qwen2.5-coder-32b",
+        name="Qwen 2.5 Coder 32B Instruct",
+        source="huggingface",
+        model_id="Qwen/Qwen2.5-Coder-32B-Instruct",
+        params="32B",
+        license="Apache-2.0",
+        privacy="local-offline",
+        focus="High-accuracy static code review & multi-file patch synthesis",
+        memory_hint="~20 GB VRAM (Q4)",
+        defensive_note="Popular base model behind defensive security fine-tunes.",
+    ),
+    ModelEntry(
         alias="qwen3.5",
         name="Qwen 3.5 (Ollama native)",
         source="ollama",
-        model_id="qwen3.5",
-        params="9B / 32B variants",
+        model_id="qwen3.5:4b",
+        params="4B / 9B / 32B variants",
         license="Open weights",
         privacy="local-offline",
-        focus="Structured JSON triage, log parsing, fast code fixes",
-        memory_hint="~6-20 GB depending on tag",
-        defensive_note="Pull with `ollama pull qwen3.5`; zero data leaves localhost.",
+        focus="Structured JSON triage, fast low-memory audit summaries",
+        memory_hint="~3–20 GB depending on tag",
+        defensive_note="Emits <think> reasoning; analyst strips reasoning before JSON parsing.",
     ),
     ModelEntry(
         alias="llama3.1",
@@ -147,7 +208,7 @@ DEFENSIVE_MODEL_CATALOG: tuple[ModelEntry, ...] = (
         privacy="local-offline",
         focus="Lightweight local report summaries and remediation checklists",
         memory_hint="~5.5 GB RAM/VRAM",
-        defensive_note="Fast baseline default for local Ollama setups.",
+        defensive_note="Reliable baseline local model for Ollama.",
     ),
     ModelEntry(
         alias="openrouter-free",
@@ -159,7 +220,31 @@ DEFENSIVE_MODEL_CATALOG: tuple[ModelEntry, ...] = (
         privacy="free-tier-cloud",
         focus="Zero-GPU multi-model failover with tool-calling support",
         memory_hint="None (cloud API)",
-        defensive_note="Set OPENROUTER_API_KEY; sends redacted finding summaries only.",
+        defensive_note="Set OPENROUTER_API_KEY; sends compact redacted digests only.",
+    ),
+    ModelEntry(
+        alias="nemotron-free",
+        name="NVIDIA Nemotron 3.5 Lightning (OpenRouter :free)",
+        source="openrouter",
+        model_id="nvidia/nemotron-3.5-lightning:free",
+        params="Open weights (1M ctx)",
+        license="Free tier (subject to rotation)",
+        privacy="free-tier-cloud",
+        focus="Large-context defensive audit summarization & Q&A",
+        memory_hint="None (cloud API)",
+        defensive_note="Confirm availability via `cyber-ai models --discover`.",
+    ),
+    ModelEntry(
+        alias="gemma4-31b-free",
+        name="Google Gemma 4 31B IT (OpenRouter :free)",
+        source="openrouter",
+        model_id="google/gemma-4-31b-it:free",
+        params="31B open weights",
+        license="Gemma terms / free-tier API",
+        privacy="free-tier-cloud",
+        focus="High-quality defensive triage, code review, and header hardening",
+        memory_hint="None (cloud API)",
+        defensive_note="Verified live in OpenRouter `:free` catalog.",
     ),
     ModelEntry(
         alias="groq-free",
@@ -169,9 +254,9 @@ DEFENSIVE_MODEL_CATALOG: tuple[ModelEntry, ...] = (
         params="8B+ LPU-accelerated",
         license="Free tier (rate-limited)",
         privacy="free-tier-cloud",
-        focus="Sub-second CLI triage & log summaries",
+        focus="Sub-second CLI triage & interactive security chat",
         memory_hint="None (cloud API)",
-        defensive_note="Set GROQ_API_KEY; check `GET /openai/v1/models` for active free IDs.",
+        defensive_note="Set GROQ_API_KEY; check `--discover` for active free IDs.",
     ),
     ModelEntry(
         alias="gemini-flash",
@@ -183,7 +268,7 @@ DEFENSIVE_MODEL_CATALOG: tuple[ModelEntry, ...] = (
         privacy="free-tier-cloud",
         focus="Long-context synthesis over large redacted reports",
         memory_hint="None (cloud API)",
-        defensive_note="Set GEMINI_API_KEY; free tier data may be used to improve models.",
+        defensive_note="Set GEMINI_API_KEY; avoid sending private code on free tier.",
     ),
     ModelEntry(
         alias="hf-router",
@@ -191,7 +276,7 @@ DEFENSIVE_MODEL_CATALOG: tuple[ModelEntry, ...] = (
         source="huggingface",
         model_id="meta-llama/Llama-3.1-8B-Instruct:fastest",
         params="Router across open weights",
-        license="Account credits / PRO $2 monthly credit",
+        license="Account credits / PRO monthly credit",
         privacy="router-credits",
         focus="Unified OpenAI-compatible gateway across open-weight hosts",
         memory_hint="None (cloud API)",
@@ -200,6 +285,12 @@ DEFENSIVE_MODEL_CATALOG: tuple[ModelEntry, ...] = (
 )
 
 MODELFILE_TEMPLATES: dict[str, str] = {
+    "qwen2.5-coder-sec": """# Builds a defensive security specialist on top of your already-pulled qwen2.5-coder:7b
+FROM qwen2.5-coder:7b
+PARAMETER num_ctx 8192
+PARAMETER temperature 0.15
+SYSTEM "You are SentinelAudit, a strictly defensive AppSec, QA, and performance engineer. Explain root causes, map OWASP/CWE concepts, and produce minimal safe patches and server headers. Never output exploit payloads or attack instructions."
+""",
     "foundation-sec-instruct": """# Replace path with your downloaded GGUF checkpoint from fdtn-ai/Foundation-Sec-8B-Instruct
 FROM ./Foundation-Sec-8B-Instruct.Q4_K_M.gguf
 PARAMETER num_ctx 8192
@@ -231,15 +322,40 @@ def _is_hosted() -> bool:
     return bool(os.environ.get("VERCEL") or os.environ.get("SENTINEL_HOSTED"))
 
 
+def rank_ollama_models(names: list[str]) -> list[str]:
+    """Order pulled Ollama models favoring defensive security & coding models over unrelated fine-tunes."""
+    def _score(name: str) -> tuple[int, int, str]:
+        lower = name.lower()
+        penalized = 1 if any(bad in lower for bad in AVOID_AUTO_HINTS) else 0
+        rank = len(SECURITY_MODEL_PRIORITY) + 1
+        for idx, token in enumerate(SECURITY_MODEL_PRIORITY):
+            if token in lower:
+                rank = idx
+                break
+        return (penalized, rank, lower)
+
+    return sorted(names, key=_score)
+
+
+def best_ollama_model(names: list[str]) -> str:
+    ranked = rank_ollama_models([n for n in names if n])
+    return ranked[0] if ranked else DEFAULT_MODELS["ollama"]
+
+
 def get_provider_status(probe_local: bool = False) -> dict[str, dict[str, Any]]:
     """Report provider readiness using boolean flags only (never returns secret key values)."""
     hosted = _is_hosted()
     ollama_host = os.environ.get("OLLAMA_HOST", DEFAULT_ENDPOINTS["ollama"]).strip().rstrip("/")
     local_tags: list[str] = []
+    ranked_tags: list[str] = []
     ollama_reachable = False
     if probe_local and not hosted:
         ollama_reachable, local_tags = probe_ollama_models(ollama_host, timeout=1.5)
+        ranked_tags = rank_ollama_models(local_tags)
 
+    ollama_default = os.environ.get("OLLAMA_MODEL", "").strip() or (
+        ranked_tags[0] if ranked_tags else DEFAULT_MODELS["ollama"]
+    )
     return {
         "offline": {
             "configured": True,
@@ -251,8 +367,8 @@ def get_provider_status(probe_local: bool = False) -> dict[str, dict[str, Any]]:
             "configured": (not hosted) and (ollama_reachable or bool(os.environ.get("OLLAMA_MODEL"))),
             "reachable": ollama_reachable if (probe_local and not hosted) else None,
             "base_url": ollama_host if not hosted else None,
-            "default_model": os.environ.get("OLLAMA_MODEL", DEFAULT_MODELS["ollama"]).strip(),
-            "local_models": local_tags[:20],
+            "default_model": ollama_default,
+            "local_models": ranked_tags[:20],
             "privacy": "local-offline",
             "env_var": "OLLAMA_HOST / OLLAMA_MODEL",
             "hosted_available": False,
@@ -295,11 +411,10 @@ def get_provider_status(probe_local: bool = False) -> dict[str, dict[str, Any]]:
 
 
 def discover_free_models(timeout: float = 5.0) -> dict[str, Any]:
-    """Query public OpenRouter free models (and Groq active models if GROQ_API_KEY is set)."""
+    """Query public OpenRouter :free text models (and Groq active models if GROQ_API_KEY is set)."""
     discovered: dict[str, list[dict[str, str]]] = {"openrouter_free": [], "groq_active": []}
     errors: list[str] = []
 
-    # OpenRouter /api/v1/models is public (no key required).
     try:
         req = urllib.request.Request(
             f"{DEFAULT_ENDPOINTS['openrouter']}/models",
@@ -312,18 +427,18 @@ def discover_free_models(timeout: float = 5.0) -> dict[str, Any]:
             if not isinstance(item, dict):
                 continue
             mid = str(item.get("id", ""))
-            pricing = item.get("pricing") or {}
-            is_free = mid.endswith(":free") or (
-                str(pricing.get("prompt", "")) == "0" and str(pricing.get("completion", "")) == "0"
+            lower = mid.lower()
+            if not mid or mid.startswith("~") or not mid.endswith(":free"):
+                continue
+            if any(bad in lower for bad in NON_TEXT_MODEL_HINTS):
+                continue
+            discovered["openrouter_free"].append(
+                {
+                    "id": mid,
+                    "name": str(item.get("name", mid))[:80],
+                    "context": str(item.get("context_length", "")),
+                }
             )
-            if is_free and mid:
-                discovered["openrouter_free"].append(
-                    {
-                        "id": mid,
-                        "name": str(item.get("name", mid))[:80],
-                        "context": str(item.get("context_length", "")),
-                    }
-                )
         discovered["openrouter_free"] = discovered["openrouter_free"][:25]
     except Exception as exc:
         errors.append(f"openrouter discovery failed: {type(exc).__name__}")
@@ -341,7 +456,7 @@ def discover_free_models(timeout: float = 5.0) -> dict[str, Any]:
             for item in raw.get("data", []):
                 if isinstance(item, dict) and item.get("id"):
                     mid = str(item["id"])
-                    if "whisper" in mid.lower() or "tts" in mid.lower() or "guard" in mid.lower():
+                    if any(bad in mid.lower() for bad in NON_TEXT_MODEL_HINTS) or "guard" in mid.lower():
                         continue
                     discovered["groq_active"].append(
                         {"id": mid, "name": mid, "context": str(item.get("context_window", ""))}

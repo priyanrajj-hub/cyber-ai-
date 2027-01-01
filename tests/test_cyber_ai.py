@@ -13,15 +13,18 @@ from cyber_ai.ai_analyst import (
     _build_redacted_digest,
     _extract_json_object,
     analyze_report,
+    chat_about_report,
     clear_ai_cache,
+    remediate_finding,
 )
 from cyber_ai.code_audit import audit_code_directory
 from cyber_ai.dep_audit import audit_dependencies_and_ci
 from cyber_ai.diff import diff_reports
 from cyber_ai.http_client import is_loopback_url, is_public_url, validate_url
 from cyber_ai.load_bench import run_loopback_benchmark
-from cyber_ai.model_catalog import catalog_payload, get_modelfile_template
+from cyber_ai.model_catalog import best_ollama_model, catalog_payload, get_modelfile_template, rank_ollama_models
 from cyber_ai.models import AuditReport, Finding
+from cyber_ai.oss_tools import detect_oss_tools, run_oss_code_tools
 from cyber_ai.perf_audit import audit_static_asset_headers
 from cyber_ai.reporter import render_html, write_reports
 from cyber_ai.scanner import run_audit
@@ -378,6 +381,56 @@ class CyberAITestSuite(unittest.TestCase):
                 self.assertEqual(diff_data["added_count"], 0)
                 conn.close()
 
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                conn.request("GET", f"/api/reports/{jname}")
+                resp = conn.getresponse()
+                rjson = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 200)
+                self.assertIn("findings", rjson)
+                conn.close()
+
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                conn.request("GET", "/api/tools")
+                resp = conn.getresponse()
+                tdata = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 200)
+                self.assertTrue(any(t["name"] == "bandit" for t in tdata["tools"]))
+                conn.close()
+
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                conn.request("GET", "/api/modelfile/qwen2.5-coder-sec")
+                resp = conn.getresponse()
+                mfdata = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 200)
+                self.assertIn("FROM qwen2.5-coder:7b", mfdata["template"])
+                conn.close()
+
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                conn.request(
+                    "POST",
+                    "/api/remediate",
+                    body=json.dumps({"finding": rjson["findings"][0], "ai_provider": "offline"}),
+                    headers={"Content-Type": "application/json"},
+                )
+                resp = conn.getresponse()
+                rem_data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 200)
+                self.assertIn("snippet", rem_data)
+                conn.close()
+
+                conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
+                conn.request(
+                    "POST",
+                    "/api/chat",
+                    body=json.dumps({"report_json": jname, "question": "Top priorities?", "ai_provider": "offline"}),
+                    headers={"Content-Type": "application/json"},
+                )
+                resp = conn.getresponse()
+                chat_data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(resp.status, 200)
+                self.assertIn("answer", chat_data)
+                conn.close()
+
                 stem = jname[:-5]
                 conn = http.client.HTTPConnection("127.0.0.1", dash_port, timeout=10)
                 conn.request("DELETE", f"/api/reports/{stem}")
@@ -611,6 +664,42 @@ class CyberAITestSuite(unittest.TestCase):
                 os.environ.pop("SENTINEL_HOSTED", None)
             else:
                 os.environ["SENTINEL_HOSTED"] = prev_hosted
+
+    def test_ollama_ranking_oss_tools_remediate_and_chat(self) -> None:
+        raw_models = [
+            "humanizer-12b:latest",
+            "hf.co/foo/some-uncensored-model:Q4",
+            "llama3.2:3b",
+            "qwen3.5:4b",
+            "qwen2.5-coder:7b",
+        ]
+        self.assertEqual(best_ollama_model(raw_models), "qwen2.5-coder:7b")
+        with_sec = raw_models + ["foundation-sec-8b-instruct:Q4_K_M"]
+        self.assertEqual(rank_ollama_models(with_sec)[0], "foundation-sec-8b-instruct:Q4_K_M")
+
+        tools = detect_oss_tools()
+        self.assertTrue(any(t["name"] == "gitleaks" for t in tools))
+        self.assertTrue(any(t["name"] == "playwright" for t in tools))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "ok.py"
+            p.write_text("x = 1 + 1\n", encoding="utf-8")
+            findings, notes = run_oss_code_tools(tmp)
+            self.assertIsInstance(findings, list)
+            self.assertIsInstance(notes, list)
+
+        rem = remediate_finding(
+            {"id": "SEC_MISSING_CSP", "title": "Missing CSP", "remediation": "Add CSP"},
+            provider="offline",
+        )
+        self.assertIn("Content-Security-Policy", rem["snippet"])
+
+        chat = chat_about_report(
+            {"target": "https://example.com", "overall_score": 72, "severity_counts": {"medium": 2}},
+            "Give me recommended Nginx CSP headers",
+            provider="offline",
+        )
+        self.assertIn("Strict-Transport-Security", chat["answer"])
 
     def test_multi_provider_ai_analyst_and_catalog(self) -> None:
         # 1. Reasoning <think> block + markdown fence stripping

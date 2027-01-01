@@ -9,6 +9,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 from .model_catalog import (
@@ -16,14 +17,15 @@ from .model_catalog import (
     DEFAULT_MODELS,
     SUPPORTED_PROVIDERS,
     _is_hosted,
+    best_ollama_model,
     probe_ollama_models,
 )
 from .models import AuditReport
 
-CACHE_TTL_S = 3600.0
 CACHE_MAX_ITEMS = 64
 _CACHE_LOCK = threading.Lock()
 _RESULT_CACHE: collections.OrderedDict[str, tuple[float, dict[str, Any]]] = collections.OrderedDict()
+_DISK_LOADED = False
 
 HEADER_SNIPPETS = {
     "nginx": """add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
@@ -92,20 +94,87 @@ DEFENSIVE_SYSTEM_PROMPT = (
     "Never generate exploit payloads, vulnerability scanning commands, or attack instructions."
 )
 
+DEFENSIVE_CHAT_PROMPT = (
+    "You are SentinelAudit, a strictly defensive cybersecurity, QA, and performance advisor. "
+    "Answer the user's question concisely using the redacted audit report context provided. "
+    "Provide actionable fixes, server header snippets, code patches, and OWASP/CWE explanations. "
+    "Never generate exploit payloads, offensive attack steps, or vulnerability-scanning commands."
+)
 
-def clear_ai_cache() -> None:
+DEFENSIVE_PATCH_PROMPT = (
+    "You are SentinelAudit, a strictly defensive remediation engineer. "
+    "Given ONE redacted audit finding JSON object, return strictly valid JSON with keys: "
+    '"explanation" (string, 1-2 concise sentences on why this matters), '
+    '"snippet" (string, exact defensive fix config/header/code snippet), '
+    '"verify" (string, safe local or curl -I verification step). '
+    "Never generate exploit payloads or attack instructions."
+)
+
+
+def _cache_ttl() -> float:
+    return 3600.0 if _is_hosted() else 86400.0
+
+
+def _disk_cache_path() -> Path | None:
+    if _is_hosted():
+        return None
+    return Path.home() / ".cache" / "sentinelaudit" / "ai_cache.json"
+
+
+def _load_disk_cache_once() -> None:
+    global _DISK_LOADED
+    if _DISK_LOADED:
+        return
+    _DISK_LOADED = True
+    path = _disk_cache_path()
+    if path is None or not path.exists():
+        return
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        now = time.time()
+        ttl = _cache_ttl()
+        if isinstance(raw, dict):
+            for k, v in raw.items():
+                if isinstance(v, list) and len(v) == 2 and isinstance(v[1], dict) and now - float(v[0]) <= ttl:
+                    _RESULT_CACHE[k] = (float(v[0]), v[1])
+    except Exception:
+        pass
+
+
+def _persist_disk_cache() -> None:
+    path = _disk_cache_path()
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {k: [ts, val] for k, (ts, val) in list(_RESULT_CACHE.items())[-CACHE_MAX_ITEMS:]}
+        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def clear_ai_cache(clear_disk: bool = False) -> None:
     with _CACHE_LOCK:
         _RESULT_CACHE.clear()
+        if clear_disk:
+            p = _disk_cache_path()
+            if p is not None and p.exists():
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
 
 
 def _cache_get(key: str) -> dict[str, Any] | None:
-    now = time.monotonic()
+    now = time.time()
+    ttl = _cache_ttl()
     with _CACHE_LOCK:
+        _load_disk_cache_once()
         entry = _RESULT_CACHE.get(key)
         if not entry:
             return None
         ts, val = entry
-        if now - ts > CACHE_TTL_S:
+        if now - ts > ttl:
             _RESULT_CACHE.pop(key, None)
             return None
         _RESULT_CACHE.move_to_end(key)
@@ -116,10 +185,12 @@ def _cache_get(key: str) -> dict[str, Any] | None:
 
 def _cache_put(key: str, val: dict[str, Any]) -> None:
     with _CACHE_LOCK:
-        _RESULT_CACHE[key] = (time.monotonic(), dict(val))
+        _load_disk_cache_once()
+        _RESULT_CACHE[key] = (time.time(), dict(val))
         _RESULT_CACHE.move_to_end(key)
         while len(_RESULT_CACHE) > CACHE_MAX_ITEMS:
             _RESULT_CACHE.popitem(last=False)
+        _persist_disk_cache()
 
 
 def _validate_base_url(url: str) -> str:
@@ -150,7 +221,11 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     raise ValueError("Model output did not contain a valid JSON object.")
 
 
-def _normalize_ai_result(provider_label: str, parsed: dict[str, Any]) -> dict[str, Any]:
+def _strip_think(raw_text: str) -> str:
+    return THINK_BLOCK_RE.sub("", raw_text or "").strip()
+
+
+def _normalize_ai_result(provider_label: str, parsed: dict[str, Any], latency_ms: int = 0) -> dict[str, Any]:
     return {
         "provider": provider_label,
         "executive_summary": str(parsed.get("executive_summary", "")).strip(),
@@ -158,6 +233,7 @@ def _normalize_ai_result(provider_label: str, parsed: dict[str, Any]) -> dict[st
         "correlations": [str(x) for x in parsed.get("correlations", [])][:6],
         "quick_wins": [str(x) for x in parsed.get("quick_wins", [])][:6],
         "recommended_header_templates": HEADER_SNIPPETS,
+        "latency_ms": latency_ms,
         "cached": False,
     }
 
@@ -188,7 +264,6 @@ def _build_redacted_digest(report: AuditReport) -> dict[str, Any]:
             if len(entry["samples"]) < 3 and f.location not in entry["samples"]:
                 entry["samples"].append(f.location)
 
-    rules = list(grouped.values())[:25]
     return {
         "target": report.target,
         "overall": report.overall_score,
@@ -197,8 +272,34 @@ def _build_redacted_digest(report: AuditReport) -> dict[str, Any]:
         "pages": report.pages_scanned,
         "files": report.files_scanned,
         "standards": owasp_seen[:8],
-        "rules": rules,
+        "rules": list(grouped.values())[:25],
         "bench": report.benchmark.to_dict() if report.benchmark else None,
+    }
+
+
+def _compact_report_dict_digest(report_dict: dict[str, Any]) -> dict[str, Any]:
+    grouped: dict[str, dict[str, Any]] = {}
+    for f in report_dict.get("findings", [])[:80]:
+        if not isinstance(f, dict):
+            continue
+        rid = str(f.get("id", "RULE"))
+        if rid not in grouped:
+            grouped[rid] = {
+                "id": rid,
+                "sev": f.get("severity", "info"),
+                "title": f.get("title", ""),
+                "count": 1,
+                "fix": f.get("remediation", ""),
+                "sample": f.get("location", ""),
+            }
+        else:
+            grouped[rid]["count"] += 1
+    return {
+        "target": report_dict.get("target", ""),
+        "overall": report_dict.get("overall_score", 0),
+        "scores": report_dict.get("scores", {}),
+        "counts": report_dict.get("severity_counts", {}),
+        "rules": list(grouped.values())[:20],
     }
 
 
@@ -229,9 +330,8 @@ def _offline_analyst(report: AuditReport, fallback_reason: str = "") -> dict[str
             continue
         seen_ids.add(f.id)
         tag = f" [{hint}]" if hint else ""
-        line = f"[{f.severity.upper()}]{tag} {f.title} ({f.location}) — {f.remediation}"
         if len(priorities) < 6:
-            priorities.append(line)
+            priorities.append(f"[{f.severity.upper()}]{tag} {f.title} ({f.location}) — {f.remediation}")
         if f.severity in ("low", "medium") and len(quick_wins) < 4:
             quick_wins.append(f"{f.title}: {f.remediation}")
 
@@ -268,6 +368,7 @@ def _offline_analyst(report: AuditReport, fallback_reason: str = "") -> dict[str
         "quick_wins": quick_wins,
         "standards_mapped": owasp_seen[:8],
         "recommended_header_templates": HEADER_SNIPPETS,
+        "latency_ms": 0,
         "cached": False,
     }
     if fallback_reason:
@@ -275,87 +376,56 @@ def _offline_analyst(report: AuditReport, fallback_reason: str = "") -> dict[str
     return out
 
 
-def _call_gemini(digest: dict[str, Any], model: str, api_key: str, timeout: float = 20.0) -> dict[str, Any]:
+def _raw_chat_gemini(messages: list[dict[str, str]], model: str, api_key: str, json_mode: bool, timeout: float = 22.0) -> str:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-    prompt = f"{DEFENSIVE_SYSTEM_PROMPT}\n\nAUDIT_JSON:\n{json.dumps(digest, ensure_ascii=False, separators=(',', ':'))}"
-    payload = json.dumps(
-        {
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.15, "responseMimeType": "application/json"},
-        }
-    ).encode("utf-8")
+    prompt = "\n\n".join(f"{m['role'].upper()}:\n{m['content']}" for m in messages)
+    gen_cfg: dict[str, Any] = {"temperature": 0.15}
+    if json_mode:
+        gen_cfg["responseMimeType"] = "application/json"
+    payload = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen_cfg}).encode("utf-8")
     req = urllib.request.Request(
-        url,
-        data=payload,
-        method="POST",
-        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+        url, data=payload, method="POST", headers={"Content-Type": "application/json", "x-goog-api-key": api_key}
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = json.loads(resp.read().decode("utf-8", errors="replace"))
-    text = (
-        raw.get("candidates", [{}])[0]
-        .get("content", {})
-        .get("parts", [{}])[0]
-        .get("text", "")
-        .strip()
+    return (
+        raw.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "").strip()
     )
-    result = _normalize_ai_result(f"gemini:{model}", _extract_json_object(text))
-    result["standards_mapped"] = digest.get("standards", [])
-    return result
 
 
-def _call_ollama(digest: dict[str, Any], model: str, base_url: str, timeout: float = 60.0) -> dict[str, Any]:
+def _raw_chat_ollama(messages: list[dict[str, str]], model: str, base_url: str, json_mode: bool, timeout: float = 65.0) -> str:
     endpoint = f"{_validate_base_url(base_url)}/api/chat"
-    payload = json.dumps(
-        {
-            "model": model,
-            "stream": False,
-            "format": "json",
-            "options": {"temperature": 0.15},
-            "messages": [
-                {"role": "system", "content": DEFENSIVE_SYSTEM_PROMPT},
-                {"role": "user", "content": f"AUDIT_JSON:\n{json.dumps(digest, ensure_ascii=False, separators=(',', ':'))}"},
-            ],
-        }
-    ).encode("utf-8")
+    body: dict[str, Any] = {
+        "model": model,
+        "stream": False,
+        "options": {"temperature": 0.15},
+        "messages": messages,
+    }
+    if json_mode:
+        body["format"] = "json"
     req = urllib.request.Request(
-        endpoint,
-        data=payload,
-        method="POST",
-        headers={"Content-Type": "application/json"},
+        endpoint, data=json.dumps(body).encode("utf-8"), method="POST", headers={"Content-Type": "application/json"}
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = json.loads(resp.read().decode("utf-8", errors="replace"))
-    text = str((raw.get("message") or {}).get("content", "")).strip()
-    result = _normalize_ai_result(f"ollama:{model}", _extract_json_object(text))
-    result["standards_mapped"] = digest.get("standards", [])
-    return result
+    return str((raw.get("message") or {}).get("content", "")).strip()
 
 
-def _call_openai_compat(
+def _raw_chat_openai(
     provider_name: str,
-    digest: dict[str, Any],
+    messages: list[dict[str, str]],
     model: str,
     base_url: str,
     api_key: str = "",
-    timeout: float = 25.0,
-) -> dict[str, Any]:
+    timeout: float = 28.0,
+) -> str:
     endpoint = f"{_validate_base_url(base_url)}/chat/completions"
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     if provider_name == "openrouter":
         headers["X-Title"] = "SentinelAudit"
-    payload = json.dumps(
-        {
-            "model": model,
-            "temperature": 0.15,
-            "messages": [
-                {"role": "system", "content": DEFENSIVE_SYSTEM_PROMPT},
-                {"role": "user", "content": f"AUDIT_JSON:\n{json.dumps(digest, ensure_ascii=False, separators=(',', ':'))}"},
-            ],
-        }
-    ).encode("utf-8")
+    payload = json.dumps({"model": model, "temperature": 0.15, "messages": messages}).encode("utf-8")
     req = urllib.request.Request(endpoint, data=payload, method="POST", headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -363,9 +433,7 @@ def _call_openai_compat(
     content = (choices[0].get("message") or {}).get("content", "")
     if isinstance(content, list):
         content = "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
-    result = _normalize_ai_result(f"{provider_name}:{model}", _extract_json_object(str(content)))
-    result["standards_mapped"] = digest.get("standards", [])
-    return result
+    return str(content)
 
 
 def _scrub_secret(msg: str, secret: str) -> str:
@@ -374,10 +442,19 @@ def _scrub_secret(msg: str, secret: str) -> str:
     return msg
 
 
-def _build_candidate_chain(
-    explicit_provider: str | None,
-    base_url_override: str | None,
-) -> list[str]:
+def _provider_secret(name: str) -> str:
+    env_map = {
+        "groq": "GROQ_API_KEY",
+        "openrouter": "OPENROUTER_API_KEY",
+        "huggingface": "HF_TOKEN",
+        "gemini": "GEMINI_API_KEY",
+        "openai_compat": "OPENAI_COMPAT_API_KEY",
+    }
+    key = env_map.get(name, "")
+    return os.environ.get(key, "").strip() if key else ""
+
+
+def _build_candidate_chain(explicit_provider: str | None, base_url_override: str | None) -> list[str]:
     hosted = _is_hosted()
     selected = (explicit_provider or os.environ.get("AI_PROVIDER", "auto")).strip().lower()
     if selected not in SUPPORTED_PROVIDERS:
@@ -397,7 +474,7 @@ def _build_candidate_chain(
 
     candidates: list[str] = []
     for p in preferred:
-        if p == "auto" or p == "offline":
+        if p in ("auto", "offline"):
             continue
         if p == "ollama":
             if hosted:
@@ -412,71 +489,53 @@ def _build_candidate_chain(
         elif p == "openai_compat":
             if base_url_override or os.environ.get("OPENAI_COMPAT_BASE_URL", "").strip():
                 candidates.append("openai_compat")
-        elif p == "groq" and os.environ.get("GROQ_API_KEY", "").strip():
-            candidates.append("groq")
-        elif p == "openrouter" and os.environ.get("OPENROUTER_API_KEY", "").strip():
-            candidates.append("openrouter")
-        elif p == "huggingface" and os.environ.get("HF_TOKEN", "").strip():
-            candidates.append("huggingface")
-        elif p == "gemini" and os.environ.get("GEMINI_API_KEY", "").strip():
-            candidates.append("gemini")
-
+        elif _provider_secret(p):
+            candidates.append(p)
     return candidates
 
 
-def _invoke_single(
+def _invoke_raw(
     selected: str,
-    digest: dict[str, Any],
+    messages: list[dict[str, str]],
     model: str | None,
     base_url: str | None,
-) -> tuple[dict[str, Any], str]:
-    secret_for_scrub = ""
+    json_mode: bool,
+) -> tuple[str, str, int]:
+    t0 = time.perf_counter()
     if selected == "gemini":
-        secret_for_scrub = os.environ.get("GEMINI_API_KEY", "").strip()
-        if not secret_for_scrub:
+        key = _provider_secret("gemini")
+        if not key:
             raise ValueError("GEMINI_API_KEY not set")
         mdl = (model or os.environ.get("GEMINI_MODEL", DEFAULT_MODELS["gemini"])).strip()
-        return _call_gemini(digest, mdl, secret_for_scrub), secret_for_scrub
+        text = _raw_chat_gemini(messages, mdl, key, json_mode=json_mode)
+        return f"gemini:{mdl}", text, int((time.perf_counter() - t0) * 1000)
 
     if selected == "ollama":
         endpoint = (base_url or os.environ.get("OLLAMA_HOST", DEFAULT_ENDPOINTS["ollama"])).strip()
         mdl = (model or os.environ.get("OLLAMA_MODEL", "")).strip()
         if not mdl:
             reachable, local_models = probe_ollama_models(endpoint, timeout=1.0)
-            mdl = local_models[0] if reachable and local_models else DEFAULT_MODELS["ollama"]
-        return _call_ollama(digest, mdl, endpoint), ""
+            mdl = best_ollama_model(local_models) if reachable and local_models else DEFAULT_MODELS["ollama"]
+        text = _raw_chat_ollama(messages, mdl, endpoint, json_mode=json_mode)
+        return f"ollama:{mdl}", text, int((time.perf_counter() - t0) * 1000)
 
-    if selected == "groq":
-        secret_for_scrub = os.environ.get("GROQ_API_KEY", "").strip()
-        if not secret_for_scrub:
-            raise ValueError("GROQ_API_KEY not set")
-        endpoint = (base_url or DEFAULT_ENDPOINTS["groq"]).strip()
-        mdl = (model or os.environ.get("GROQ_MODEL", DEFAULT_MODELS["groq"])).strip()
-        return _call_openai_compat("groq", digest, mdl, endpoint, api_key=secret_for_scrub), secret_for_scrub
-
-    if selected == "openrouter":
-        secret_for_scrub = os.environ.get("OPENROUTER_API_KEY", "").strip()
-        if not secret_for_scrub:
-            raise ValueError("OPENROUTER_API_KEY not set")
-        endpoint = (base_url or DEFAULT_ENDPOINTS["openrouter"]).strip()
-        mdl = (model or os.environ.get("OPENROUTER_MODEL", DEFAULT_MODELS["openrouter"])).strip()
-        return _call_openai_compat("openrouter", digest, mdl, endpoint, api_key=secret_for_scrub), secret_for_scrub
-
-    if selected == "huggingface":
-        secret_for_scrub = os.environ.get("HF_TOKEN", "").strip()
-        if not secret_for_scrub:
-            raise ValueError("HF_TOKEN not set")
-        endpoint = (base_url or DEFAULT_ENDPOINTS["huggingface"]).strip()
-        mdl = (model or os.environ.get("HF_MODEL", DEFAULT_MODELS["huggingface"])).strip()
-        return _call_openai_compat("huggingface", digest, mdl, endpoint, api_key=secret_for_scrub), secret_for_scrub
+    if selected in ("groq", "openrouter", "huggingface"):
+        key = _provider_secret(selected)
+        if not key:
+            raise ValueError(f"{selected} API key not set")
+        endpoint = (base_url or DEFAULT_ENDPOINTS[selected]).strip()
+        mdl = (model or os.environ.get(f"{selected.upper() if selected != 'huggingface' else 'HF'}_MODEL", DEFAULT_MODELS[selected])).strip()
+        text = _raw_chat_openai(selected, messages, mdl, endpoint, api_key=key)
+        return f"{selected}:{mdl}", text, int((time.perf_counter() - t0) * 1000)
 
     if selected == "openai_compat":
         endpoint = (base_url or os.environ.get("OPENAI_COMPAT_BASE_URL", "")).strip()
         if not endpoint:
             raise ValueError("OPENAI_COMPAT_BASE_URL not set")
-        secret_for_scrub = os.environ.get("OPENAI_COMPAT_API_KEY", "").strip()
+        key = _provider_secret("openai_compat")
         mdl = (model or os.environ.get("OPENAI_COMPAT_MODEL", DEFAULT_MODELS["openai_compat"])).strip()
-        return _call_openai_compat("openai_compat", digest, mdl, endpoint, api_key=secret_for_scrub), secret_for_scrub
+        text = _raw_chat_openai("openai_compat", messages, mdl, endpoint, api_key=key)
+        return f"openai_compat:{mdl}", text, int((time.perf_counter() - t0) * 1000)
 
     raise ValueError(f"Unsupported provider '{selected}'")
 
@@ -489,7 +548,7 @@ def analyze_report(
     base_url: str | None = None,
     use_cache: bool = True,
 ) -> dict[str, Any]:
-    """Synthesize prioritized defensive guidance with compact digests, caching, and free-API failover."""
+    """Synthesize prioritized defensive guidance with compact digests, disk/mem caching, and free-API failover."""
     if not use_ai:
         return _offline_analyst(report, fallback_reason="AI disabled via flag.")
 
@@ -511,37 +570,183 @@ def analyze_report(
 
     digest = _build_redacted_digest(report)
     digest_json = json.dumps(digest, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    messages = [
+        {"role": "system", "content": DEFENSIVE_SYSTEM_PROMPT},
+        {"role": "user", "content": f"AUDIT_JSON:\n{digest_json}"},
+    ]
     attempts: list[str] = []
 
     for idx, cand in enumerate(candidates):
         use_model = model if (raw_provider != "auto" or idx == 0) else None
-        cache_key = hashlib.sha256(f"{cand}|{use_model or 'default'}|{digest_json}".encode("utf-8")).hexdigest()
+        cache_key = hashlib.sha256(f"summary|{cand}|{use_model or 'auto'}|{digest_json}".encode("utf-8")).hexdigest()
         if use_cache:
             cached = _cache_get(cache_key)
             if cached is not None:
                 if attempts:
                     cached["failover_attempts"] = attempts
                 return cached
-
-        secret_val = ""
         try:
-            secret_val = {
-                "groq": os.environ.get("GROQ_API_KEY", "").strip(),
-                "openrouter": os.environ.get("OPENROUTER_API_KEY", "").strip(),
-                "huggingface": os.environ.get("HF_TOKEN", "").strip(),
-                "gemini": os.environ.get("GEMINI_API_KEY", "").strip(),
-                "openai_compat": os.environ.get("OPENAI_COMPAT_API_KEY", "").strip(),
-            }.get(cand, "")
-            result, _ = _invoke_single(cand, digest, use_model, base_url if raw_provider != "auto" or cand in ("ollama", "openai_compat") else None)
+            label, text, latency_ms = _invoke_raw(
+                cand,
+                messages,
+                use_model,
+                base_url if raw_provider != "auto" or cand in ("ollama", "openai_compat") else None,
+                json_mode=True,
+            )
+            result = _normalize_ai_result(label, _extract_json_object(text), latency_ms=latency_ms)
+            result["standards_mapped"] = digest.get("standards", [])
             if attempts:
                 result["failover_attempts"] = attempts
             if use_cache:
                 _cache_put(cache_key, result)
             return result
         except (urllib.error.URLError, TimeoutError, OSError, KeyError, json.JSONDecodeError, ValueError) as exc:
-            safe_err = _scrub_secret(f"{type(exc).__name__}: {exc}", secret_val)
+            safe_err = _scrub_secret(f"{type(exc).__name__}: {exc}", _provider_secret(cand))
             attempts.append(f"{cand} -> {safe_err}")
 
     fallback = _offline_analyst(report, fallback_reason="; ".join(attempts) or "All AI providers failed.")
     fallback["failover_attempts"] = attempts
     return fallback
+
+
+def remediate_finding(
+    finding: dict[str, Any],
+    provider: str | None = None,
+    model: str | None = None,
+    base_url: str | None = None,
+    use_cache: bool = True,
+) -> dict[str, Any]:
+    """Generate a targeted defensive remediation snippet for a single redacted finding."""
+    safe_finding = {
+        "id": str(finding.get("id", "")),
+        "category": str(finding.get("category", "")),
+        "severity": str(finding.get("severity", "")),
+        "title": str(finding.get("title", "")),
+        "description": str(finding.get("description", ""))[:300],
+        "location": str(finding.get("location", ""))[:180],
+        "remediation": str(finding.get("remediation", ""))[:300],
+        "reference": str(finding.get("reference", "")) or OWASP_HINTS.get(str(finding.get("id", "")), ""),
+    }
+    raw_provider = (provider or os.environ.get("AI_PROVIDER", "auto")).strip().lower()
+    candidates = [] if raw_provider == "offline" else _build_candidate_chain(raw_provider, base_url)
+    payload_str = json.dumps(safe_finding, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    messages = [
+        {"role": "system", "content": DEFENSIVE_PATCH_PROMPT},
+        {"role": "user", "content": f"FINDING_JSON:\n{payload_str}"},
+    ]
+
+    for idx, cand in enumerate(candidates):
+        if cand == "offline":
+            break
+        use_model = model if (raw_provider != "auto" or idx == 0) else None
+        cache_key = hashlib.sha256(f"patch|{cand}|{use_model or 'auto'}|{payload_str}".encode("utf-8")).hexdigest()
+        if use_cache:
+            cached = _cache_get(cache_key)
+            if cached is not None:
+                return cached
+        try:
+            label, text, latency_ms = _invoke_raw(
+                cand,
+                messages,
+                use_model,
+                base_url if raw_provider != "auto" or cand in ("ollama", "openai_compat") else None,
+                json_mode=True,
+            )
+            parsed = _extract_json_object(text)
+            out = {
+                "provider": label,
+                "explanation": str(parsed.get("explanation", safe_finding["description"])).strip(),
+                "snippet": str(parsed.get("snippet", safe_finding["remediation"])).strip(),
+                "verify": str(parsed.get("verify", "Re-run SentinelAudit to confirm this finding clears.")).strip(),
+                "latency_ms": latency_ms,
+                "cached": False,
+            }
+            if use_cache:
+                _cache_put(cache_key, out)
+            return out
+        except Exception:
+            continue
+
+    fid = safe_finding["id"]
+    snippet = HEADER_SNIPPETS["nginx"] if fid.startswith("SEC_MISSING_") else safe_finding["remediation"]
+    return {
+        "provider": "offline-deterministic",
+        "explanation": safe_finding["description"] or safe_finding["title"],
+        "snippet": snippet,
+        "verify": "Re-run `cyber-ai scan` or `curl -sI <your-url>` to verify the fix is active.",
+        "latency_ms": 0,
+        "cached": False,
+    }
+
+
+def chat_about_report(
+    report_dict: dict[str, Any] | None,
+    question: str,
+    history: list[dict[str, str]] | None = None,
+    provider: str | None = None,
+    model: str | None = None,
+    base_url: str | None = None,
+) -> dict[str, Any]:
+    """Defensive Q&A grounded in a saved report's compact redacted digest."""
+    q = (question or "").strip()
+    if not q:
+        raise ValueError("Question cannot be empty.")
+
+    context_json = (
+        json.dumps(_compact_report_dict_digest(report_dict), ensure_ascii=False, separators=(",", ":"))
+        if report_dict
+        else "{}"
+    )
+    msgs: list[dict[str, str]] = [
+        {"role": "system", "content": f"{DEFENSIVE_CHAT_PROMPT}\n\nREPORT_CONTEXT:\n{context_json}"},
+    ]
+    for item in (history or [])[-6:]:
+        role = item.get("role", "")
+        content = str(item.get("content", "")).strip()
+        if role in ("user", "assistant") and content:
+            msgs.append({"role": role, "content": content[:800]})
+    msgs.append({"role": "user", "content": q[:1000]})
+
+    raw_provider = (provider or os.environ.get("AI_PROVIDER", "auto")).strip().lower()
+    candidates = [] if raw_provider == "offline" else _build_candidate_chain(raw_provider, base_url)
+    for idx, cand in enumerate(candidates):
+        if cand == "offline":
+            break
+        use_model = model if (raw_provider != "auto" or idx == 0) else None
+        try:
+            label, text, latency_ms = _invoke_raw(
+                cand,
+                msgs,
+                use_model,
+                base_url if raw_provider != "auto" or cand in ("ollama", "openai_compat") else None,
+                json_mode=False,
+            )
+            return {
+                "provider": label,
+                "answer": _strip_think(text) or "No response text returned.",
+                "latency_ms": latency_ms,
+            }
+        except Exception:
+            continue
+
+    # Deterministic offline response grounded in the selected report
+    ql = q.lower()
+    if report_dict and ("header" in ql or "csp" in ql or "nginx" in ql or "vercel" in ql):
+        answer = "Recommended baseline headers for Nginx / Vercel:\n\n" + HEADER_SNIPPETS["nginx"]
+    elif report_dict and ("priorit" in ql or "first" in ql or "sprint" in ql or "top" in ql):
+        items = (report_dict.get("ai_summary") or {}).get("top_priorities") or []
+        answer = (
+            "Top defensive priorities for this report:\n- " + "\n- ".join(str(x) for x in items[:5])
+            if items
+            else f"Score is {report_dict.get('overall_score', 0)}/100 with no high-priority items recorded."
+        )
+    elif report_dict:
+        sc = report_dict.get("severity_counts") or {}
+        answer = (
+            f"Report `{report_dict.get('target', '')}` scored {report_dict.get('overall_score', 0)}/100 "
+            f"(critical={sc.get('critical', 0)}, high={sc.get('high', 0)}, medium={sc.get('medium', 0)}, low={sc.get('low', 0)}). "
+            "Start Ollama or set a free-tier API key (`GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`) for conversational answers."
+        )
+    else:
+        answer = "Select a saved report (or run an audit first) and start Ollama or configure a free-tier API key for tailored Q&A."
+    return {"provider": "offline-deterministic", "answer": answer, "latency_ms": 0}

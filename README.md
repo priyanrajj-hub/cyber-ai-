@@ -70,18 +70,23 @@ py -3.13 -m cyber_ai scan --url http://127.0.0.1:3000 --browser
 List the full catalog and check configured backends (never prints secret values):
 
 ```powershell
-py -3.13 -m cyber_ai models --probe-local
-py -3.13 -m cyber_ai models --modelfile foundation-sec-instruct
+py -3.13 -m cyber_ai tools
+py -3.13 -m cyber_ai models --probe-local --discover
+py -3.13 -m cyber_ai models --modelfile qwen2.5-coder-sec
 ```
 
 Supported providers (`--ai-provider`):
-- **`ollama`** (local/offline, zero API cost): `qwen3.5`, `llama3.1:8b`, or GGUF imports of **Cisco `fdtn-ai/Foundation-Sec-8B-Instruct`**, **`fdtn-ai/Foundation-Sec-8B-Reasoning`**, **`IMPERUM/Imperum-CybersecurityLLM-v1.0-GGUF`**, **`ZySec-AI/SecurityLLM`**.
+- **`ollama`** (local/offline, zero API cost): auto-ranks pulled models preferring defensive security/coding weights (`foundation-sec`, `imperum`, `zysec`, `primus`, `qwen2.5-coder:7b`, `qwen3.5:4b`, `llama3.1:8b`) over unrelated fine-tunes. Also includes a `qwen2.5-coder-sec` Modelfile blueprint wrapping `qwen2.5-coder:7b`.
+- **Open-weight defensive collections:** Cisco **`fdtn-ai/Foundation-Sec-8B-Instruct`** / **`-Reasoning`** / base (`Apache-2.0`), Trend Micro **`trendmicro-ailab/primus`**, **`IMPERUM/Imperum-CybersecurityLLM-v1.0-GGUF`**, **`ZySec-AI/SecurityLLM`**, **`Trendyol/Trendyol-Cybersecurity-LLM-Qwen3-32B`**, **`Qwen/Qwen2.5-Coder-32B-Instruct`**.
+- **Optional offline OSS analyzers (`--oss-tools`):** auto-detects and merges JSON findings from **`bandit`**, **`gitleaks --redact`**, and **`pip-audit`** (never runs offensive/active scanners).
 - **`openai_compat`** (`OPENAI_COMPAT_BASE_URL`): LM Studio (`http://127.0.0.1:1234/v1`), `llama.cpp` server, `vLLM`.
-- **`openrouter`** (`OPENROUTER_API_KEY`): rotating `:free` router (`openrouter/free`).
+- **`openrouter`** (`OPENROUTER_API_KEY`): rotating `:free` router (`openrouter/free`) & live discovery (`--discover`, e.g., `nvidia/nemotron-3.5-lightning:free`).
 - **`groq`** (`GROQ_API_KEY`): fast LPU free tier (`llama-3.1-8b-instant`).
 - **`huggingface`** (`HF_TOKEN`): Hugging Face Inference Router (`router.huggingface.co/v1`).
 - **`gemini`** (`GEMINI_API_KEY`): Google AI Studio free tier (`gemini-2.5-flash`).
-- **`offline`**: deterministic rule engine with OWASP mappings (zero network, zero model needed).
+- **`offline`**: deterministic rule engine with OWASP mappings, per-finding patch guidance, and report Q&A fallback.
+
+> **Interactive local web app (`cyber-ai serve --port 8787`):** includes 4 tabs — **Audit Workbench**, **Reports & Regression Diff** (inline finding viewer with per-finding **Fix with AI**), **AI Assistant** (report-grounded defensive Q&A), and **Models & Tools** (Ollama picker, OpenRouter `:free` discovery, Modelfile blueprints, OSS tool status). Disk-backed AI response cache is stored at `~/.cache/sentinelaudit/ai_cache.json` (in-memory only on Vercel).
 
 > **Privacy note:** Free cloud tiers may apply rate limits and vendor training policies (notably Google AI Studio free tier). For sensitive repositories or internal URLs, use **local Ollama / LM Studio** or `offline` mode. All providers receive redacted finding metadata only — never raw secrets.
 

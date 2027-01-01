@@ -13,6 +13,7 @@ from .dep_audit import audit_dependencies_and_ci
 from .http_client import USER_AGENT, check_http_to_https_redirect, check_resource_status, fetch_page, validate_url
 from .load_bench import run_loopback_benchmark
 from .models import AuditReport, Finding
+from .oss_tools import run_oss_code_tools
 from .perf_audit import audit_page_performance, audit_static_asset_headers
 from .qa_audit import (
     audit_page_qa,
@@ -56,6 +57,7 @@ def run_audit(
     respect_robots: bool = True,
     block_private_ips: bool = False,
     request_timeout: float = 12.0,
+    use_oss_tools: bool = False,
 ) -> AuditReport:
     if not url and not code_dir:
         raise ValueError("Provide at least one target: --url and/or --code-dir.")
@@ -195,6 +197,10 @@ def run_audit(
         dep_findings = audit_dependencies_and_ci(code_dir)
         report.findings.extend(code_findings)
         report.findings.extend(dep_findings)
+        if use_oss_tools and not block_private_ips:
+            oss_findings, oss_notes = run_oss_code_tools(code_dir)
+            report.findings.extend(oss_findings)
+            report.notes.extend(oss_notes)
         report.files_scanned = files_count
         report.notes.extend(code_notes)
 

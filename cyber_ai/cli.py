@@ -8,6 +8,7 @@ from pathlib import Path
 from .diff import diff_report_files
 from .load_bench import run_loopback_benchmark
 from .model_catalog import SUPPORTED_PROVIDERS, catalog_payload, get_modelfile_template
+from .oss_tools import detect_oss_tools
 from .reporter import safe_slug, write_reports
 from .scanner import run_audit
 from .server import serve
@@ -55,6 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     scan.add_argument("--ai-model", help="Override model ID (e.g. qwen3.5, openrouter/free, gemini-2.5-flash).")
     scan.add_argument("--ai-base-url", help="Override base URL for ollama or openai_compat (e.g. http://127.0.0.1:1234/v1).")
     scan.add_argument("--ignore-robots", action="store_true", help="Ignore robots.txt Disallow rules during crawl.")
+    scan.add_argument("--oss-tools", action="store_true", help="Run installed defensive OSS scanners (Bandit, Gitleaks --redact, pip-audit) on --code-dir.")
     scan.add_argument("--out-dir", default="./reports", help="Directory to write JSON/MD/HTML reports.")
     scan.add_argument("--name", help="Optional report filename stem.")
 
@@ -69,8 +71,12 @@ def build_parser() -> argparse.ArgumentParser:
     code.add_argument("--ai-provider", choices=SUPPORTED_PROVIDERS, default=None)
     code.add_argument("--ai-model")
     code.add_argument("--ai-base-url")
+    code.add_argument("--oss-tools", action="store_true", help="Also run installed Bandit, Gitleaks (--redact), and pip-audit.")
     code.add_argument("--out-dir", default="./reports")
     code.add_argument("--name")
+
+    tools_cmd = sub.add_parser("tools", help="Check installed defensive open-source security analyzers.")
+    tools_cmd.add_argument("--json", action="store_true")
 
     models_cmd = sub.add_parser("models", help="List curated free/open-weight defensive security models and provider status.")
     models_cmd.add_argument("--probe-local", action="store_true", help="Check local Ollama server (127.0.0.1:11434) for pulled models.")
@@ -109,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
                 ai_provider=args.ai_provider,
                 ai_base_url=args.ai_base_url,
                 respect_robots=not args.ignore_robots,
+                use_oss_tools=args.oss_tools,
             )
             stem = args.name or safe_slug(f"audit_{report.target}")
             paths = write_reports(report, args.out_dir, stem=stem)
@@ -123,11 +130,25 @@ def main(argv: list[str] | None = None) -> int:
                 ai_model=args.ai_model,
                 ai_provider=args.ai_provider,
                 ai_base_url=args.ai_base_url,
+                use_oss_tools=args.oss_tools,
             )
             stem = args.name or safe_slug(f"code_{Path(args.path).name}")
             paths = write_reports(report, args.out_dir, stem=stem)
             _print_summary(report.to_dict())
             print(f"Reports written:\n  HTML: {paths['html']}\n  MD:   {paths['markdown']}\n  JSON: {paths['json']}")
+            return 0
+
+        if args.command == "tools":
+            tools = detect_oss_tools()
+            if args.json:
+                print(json.dumps({"tools": tools}, indent=2))
+                return 0
+            print("Defensive Open-Source Security & QA Tools:")
+            for t in tools:
+                state = "READY" if t["available"] else "unset"
+                print(f"  - {t['name']:12s} [{state:5s}] {t['kind']:16s} — {t['purpose']}")
+                if not t["available"]:
+                    print(f"      install: {t['install']}")
             return 0
 
         if args.command == "models":
