@@ -397,11 +397,12 @@ def _raw_chat_gemini(messages: list[dict[str, str]], model: str, api_key: str, j
     )
 
 
-def _raw_chat_ollama(messages: list[dict[str, str]], model: str, base_url: str, json_mode: bool, timeout: float = 65.0) -> str:
+def _raw_chat_ollama(messages: list[dict[str, str]], model: str, base_url: str, json_mode: bool, timeout: float = 90.0) -> str:
     endpoint = f"{_validate_base_url(base_url)}/api/chat"
     body: dict[str, Any] = {
         "model": model,
         "stream": False,
+        "keep_alive": "15m",
         "options": {"temperature": 0.15},
         "messages": messages,
     }
@@ -498,6 +499,28 @@ def _build_candidate_chain(explicit_provider: str | None, base_url_override: str
     return candidates
 
 
+def _resolve_model(selected: str, model: str | None, base_url: str | None) -> str:
+    """Resolve the concrete model ID before cache lookup so model changes never hit stale entries."""
+    explicit = (model or "").strip()
+    if explicit:
+        return explicit
+    if selected == "gemini":
+        return os.environ.get("GEMINI_MODEL", DEFAULT_MODELS["gemini"]).strip()
+    if selected == "ollama":
+        endpoint = (base_url or os.environ.get("OLLAMA_HOST", DEFAULT_ENDPOINTS["ollama"])).strip()
+        env_mdl = os.environ.get("OLLAMA_MODEL", "").strip()
+        if env_mdl:
+            return env_mdl
+        reachable, local_models = probe_ollama_models(endpoint, timeout=1.0)
+        return best_ollama_model(local_models) if reachable and local_models else DEFAULT_MODELS["ollama"]
+    if selected in ("groq", "openrouter", "huggingface"):
+        env_name = f"{selected.upper() if selected != 'huggingface' else 'HF'}_MODEL"
+        return os.environ.get(env_name, DEFAULT_MODELS[selected]).strip()
+    if selected == "openai_compat":
+        return os.environ.get("OPENAI_COMPAT_MODEL", DEFAULT_MODELS["openai_compat"]).strip()
+    return DEFAULT_MODELS.get(selected, "default")
+
+
 def _invoke_raw(
     selected: str,
     messages: list[dict[str, str]],
@@ -506,20 +529,16 @@ def _invoke_raw(
     json_mode: bool,
 ) -> tuple[str, str, int]:
     t0 = time.perf_counter()
+    mdl = _resolve_model(selected, model, base_url)
     if selected == "gemini":
         key = _provider_secret("gemini")
         if not key:
             raise ValueError("GEMINI_API_KEY not set")
-        mdl = (model or os.environ.get("GEMINI_MODEL", DEFAULT_MODELS["gemini"])).strip()
         text = _raw_chat_gemini(messages, mdl, key, json_mode=json_mode)
         return f"gemini:{mdl}", text, int((time.perf_counter() - t0) * 1000)
 
     if selected == "ollama":
         endpoint = (base_url or os.environ.get("OLLAMA_HOST", DEFAULT_ENDPOINTS["ollama"])).strip()
-        mdl = (model or os.environ.get("OLLAMA_MODEL", "")).strip()
-        if not mdl:
-            reachable, local_models = probe_ollama_models(endpoint, timeout=1.0)
-            mdl = best_ollama_model(local_models) if reachable and local_models else DEFAULT_MODELS["ollama"]
         text = _raw_chat_ollama(messages, mdl, endpoint, json_mode=json_mode)
         return f"ollama:{mdl}", text, int((time.perf_counter() - t0) * 1000)
 
@@ -528,7 +547,6 @@ def _invoke_raw(
         if not key:
             raise ValueError(f"{selected} API key not set")
         endpoint = (base_url or DEFAULT_ENDPOINTS[selected]).strip()
-        mdl = (model or os.environ.get(f"{selected.upper() if selected != 'huggingface' else 'HF'}_MODEL", DEFAULT_MODELS[selected])).strip()
         text = _raw_chat_openai(selected, messages, mdl, endpoint, api_key=key)
         return f"{selected}:{mdl}", text, int((time.perf_counter() - t0) * 1000)
 
@@ -537,7 +555,6 @@ def _invoke_raw(
         if not endpoint:
             raise ValueError("OPENAI_COMPAT_BASE_URL not set")
         key = _provider_secret("openai_compat")
-        mdl = (model or os.environ.get("OPENAI_COMPAT_MODEL", DEFAULT_MODELS["openai_compat"])).strip()
         text = _raw_chat_openai("openai_compat", messages, mdl, endpoint, api_key=key)
         return f"openai_compat:{mdl}", text, int((time.perf_counter() - t0) * 1000)
 
@@ -582,7 +599,9 @@ def analyze_report(
 
     for idx, cand in enumerate(candidates):
         use_model = model if (raw_provider != "auto" or idx == 0) else None
-        cache_key = hashlib.sha256(f"summary|{cand}|{use_model or 'auto'}|{digest_json}".encode("utf-8")).hexdigest()
+        cand_base = base_url if raw_provider != "auto" or cand in ("ollama", "openai_compat") else None
+        resolved_model = _resolve_model(cand, use_model, cand_base)
+        cache_key = hashlib.sha256(f"summary:v2|{cand}|{resolved_model}|{digest_json}".encode("utf-8")).hexdigest()
         if use_cache:
             cached = _cache_get(cache_key)
             if cached is not None:
@@ -590,13 +609,7 @@ def analyze_report(
                     cached["failover_attempts"] = attempts
                 return cached
         try:
-            label, text, latency_ms = _invoke_raw(
-                cand,
-                messages,
-                use_model,
-                base_url if raw_provider != "auto" or cand in ("ollama", "openai_compat") else None,
-                json_mode=True,
-            )
+            label, text, latency_ms = _invoke_raw(cand, messages, resolved_model, cand_base, json_mode=True)
             result = _normalize_ai_result(label, _extract_json_object(text), latency_ms=latency_ms)
             result["standards_mapped"] = digest.get("standards", [])
             if attempts:
@@ -643,19 +656,15 @@ def remediate_finding(
         if cand == "offline":
             break
         use_model = model if (raw_provider != "auto" or idx == 0) else None
-        cache_key = hashlib.sha256(f"patch|{cand}|{use_model or 'auto'}|{payload_str}".encode("utf-8")).hexdigest()
+        cand_base = base_url if raw_provider != "auto" or cand in ("ollama", "openai_compat") else None
+        resolved_model = _resolve_model(cand, use_model, cand_base)
+        cache_key = hashlib.sha256(f"patch:v2|{cand}|{resolved_model}|{payload_str}".encode("utf-8")).hexdigest()
         if use_cache:
             cached = _cache_get(cache_key)
             if cached is not None:
                 return cached
         try:
-            label, text, latency_ms = _invoke_raw(
-                cand,
-                messages,
-                use_model,
-                base_url if raw_provider != "auto" or cand in ("ollama", "openai_compat") else None,
-                json_mode=True,
-            )
+            label, text, latency_ms = _invoke_raw(cand, messages, resolved_model, cand_base, json_mode=True)
             parsed = _extract_json_object(text)
             out = {
                 "provider": label,

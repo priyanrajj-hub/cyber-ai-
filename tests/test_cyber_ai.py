@@ -762,6 +762,67 @@ class CyberAITestSuite(unittest.TestCase):
         hm = build_header_matrix(svg_snap)
         self.assertTrue(any(row["header"] == "X-Content-Type-Options" and row["status"] == "pass" for row in hm))
 
+    def test_cache_key_uses_resolved_model_name(self) -> None:
+        from cyber_ai.ai_analyst import _resolve_model
+
+        self.assertEqual(
+            _resolve_model("openai_compat", "model-a", "http://127.0.0.1:9999/v1"),
+            "model-a",
+        )
+        clear_ai_cache(clear_disk=True)
+        # Ensure switching default model under ollama/auto doesn't reuse stale 'auto' cache key
+        rep = AuditReport(target="http://127.0.0.1:8888/")
+        rep.pages_scanned = 1
+        rep.findings.append(
+            Finding(
+                id="SEC_MISSING_CSP",
+                category="security",
+                severity="medium",
+                title="Missing CSP",
+                description="d",
+                location="http://127.0.0.1:8888/",
+                remediation="Add CSP",
+            )
+        )
+        rep.finalize()
+        active_model = {"name": "model-old"}
+
+        class _SwitchHandler(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args) -> None:
+                return
+
+            def do_GET(self) -> None:
+                b = json.dumps({"models": [{"name": active_model["name"]}]}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def do_POST(self) -> None:
+                _ = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                msg = f'{{"executive_summary":"from {active_model["name"]}","top_priorities":[],"correlations":[],"quick_wins":[]}}'
+                b = json.dumps({"message": {"content": msg}}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), _SwitchHandler)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            r1 = analyze_report(rep, use_ai=True, provider="ollama", base_url=f"http://127.0.0.1:{port}")
+            active_model["name"] = "foundation-sec-8b"
+            r2 = analyze_report(rep, use_ai=True, provider="ollama", base_url=f"http://127.0.0.1:{port}")
+            self.assertEqual(r1["provider"], "ollama:model-old")
+            self.assertEqual(r2["provider"], "ollama:foundation-sec-8b")
+            self.assertFalse(r2["cached"])
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
     def test_multi_provider_ai_analyst_and_catalog(self) -> None:
         # 1. Reasoning <think> block + markdown fence stripping
         parsed = _extract_json_object(
