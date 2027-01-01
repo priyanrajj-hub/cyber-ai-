@@ -52,14 +52,17 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .nav-btn.active { background:#0d2528; color:#5eead4; border-color:#1a484a; }
   .sys-card { margin-top:auto; background:var(--panel); border:1px solid var(--border); border-radius:11px; padding:11px 12px; font-size:0.76rem; color:var(--muted); display:flex; flex-direction:column; gap:7px; }
   .sys-row { display:flex; justify-content:space-between; align-items:center; gap:8px; min-width:0; }
-  .sys-row > span:first-child { display:inline-flex; align-items:center; white-space:nowrap; flex-shrink:0; }
+  .sys-label { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; flex-shrink:0; }
   .sys-val { color:var(--text); font-weight:600; max-width:118px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; }
-  .dot { width:7px; height:7px; border-radius:50%; background:var(--muted); display:inline-block; margin-right:6px; flex-shrink:0; }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--muted); display:inline-block; flex-shrink:0; }
   .dot.ok { background:var(--ok); box-shadow:0 0 8px #22c55e88; }
-  main { padding:26px 32px 64px; max-width:1160px; width:100%; min-width:0; margin:0 auto; }
-  .top-bar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:12px; margin-bottom:20px; }
-  h1 { margin:0; font-size:1.58rem; letter-spacing:-0.025em; font-weight:800; }
-  h2 { margin:0 0 12px; font-size:1.02rem; letter-spacing:-0.01em; font-weight:700; }
+  main { padding:24px 26px 64px; max-width:1160px; width:100%; min-width:0; margin:0 auto; }
+  .top-bar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:12px; margin-bottom:18px; min-width:0; }
+  .top-bar > div { min-width:0; max-width:100%; flex:1 1 220px; }
+  h1 { margin:0; font-size:1.52rem; letter-spacing:-0.025em; font-weight:800; }
+  h2 { margin:0 0 12px; font-size:1.02rem; letter-spacing:-0.01em; font-weight:700; overflow-wrap:anywhere; }
+  h2.title-clip { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+  .url-sub { font-size:0.78rem; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; margin:2px 0 0; }
   h3 { margin:0 0 6px; font-size:0.9rem; font-weight:700; color:#d7e3f0; }
   .muted { color:var(--muted); font-size:0.86rem; margin:3px 0 0; }
   .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:20px 22px; margin-bottom:16px; min-width:0; max-width:100%; overflow:hidden; }
@@ -71,9 +74,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .mode-btn { background:transparent; color:var(--muted); border:0; border-radius:7px; padding:6px 14px; font-size:0.82rem; font-weight:700; cursor:pointer; }
   .mode-btn.active { background:var(--card2); color:var(--text); box-shadow:0 1px 4px #0006; }
   .hero-bar { display:flex; gap:10px; align-items:stretch; }
-  .hero-bar input { flex:1; background:#090e16; border:1px solid var(--border2); border-radius:11px; padding:13px 16px; font-size:1rem; color:var(--text); }
-  .hero-bar input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px #14b8a622; }
-  .hero-bar button { padding:0 24px; border-radius:11px; font-size:0.95rem; white-space:nowrap; }
+  .input-wrap { position:relative; flex:1; min-width:0; display:flex; align-items:center; }
+  .input-wrap input { width:100%; background:#090e16; border:1px solid var(--border2); border-radius:11px; padding:12px 38px 12px 15px; font-size:0.96rem; color:var(--text); min-width:0; }
+  .input-wrap input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px #14b8a622; }
+  .clear-x { position:absolute; right:8px; width:26px; height:26px; border-radius:7px; background:transparent; border:0; color:var(--muted); font-size:1.05rem; font-weight:700; padding:0; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+  .clear-x:hover { background:var(--card2); color:var(--text); }
+  .hero-bar > button { padding:0 22px; border-radius:11px; font-size:0.93rem; white-space:nowrap; }
+  .paste-warn { margin-top:8px; font-size:0.8rem; color:#fde047; background:#2c1e07; border:1px solid #713f12; border-radius:8px; padding:7px 10px; }
   details.opts { margin-top:12px; }
   details.opts summary { cursor:pointer; color:var(--muted); font-size:0.82rem; font-weight:600; user-select:none; }
   details.opts summary:hover { color:var(--text); }
@@ -100,12 +107,12 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .ok { color:var(--ok); } .warn { color:var(--warn); } .err { color:var(--err); }
 
   /* Score Rings */
-  .rings-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:12px; margin-bottom:14px; }
-  .ring-card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 10px; display:flex; flex-direction:column; align-items:center; text-align:center; }
-  .ring-wrap { position:relative; width:82px; height:82px; }
-  .ring-wrap svg { transform:rotate(-90deg); width:82px; height:82px; }
-  .ring-num { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:1.35rem; font-weight:900; letter-spacing:-0.03em; }
-  .ring-lbl { margin-top:8px; font-size:0.72rem; font-weight:800; letter-spacing:0.08em; color:var(--muted); text-transform:uppercase; }
+  .rings-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(108px,1fr)); gap:10px; margin-bottom:14px; }
+  .ring-card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:12px 8px; display:flex; flex-direction:column; align-items:center; text-align:center; min-width:0; }
+  .ring-wrap { position:relative; width:72px; height:72px; }
+  .ring-wrap svg { transform:rotate(-90deg); width:72px; height:72px; }
+  .ring-num { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:1.22rem; font-weight:900; letter-spacing:-0.03em; }
+  .ring-lbl { margin-top:7px; font-size:0.68rem; font-weight:800; letter-spacing:0.07em; color:var(--muted); text-transform:uppercase; }
 
   /* Telemetry & Header Matrix */
   .tele-strip { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
@@ -163,16 +170,19 @@ INDEX_HTML = r"""<!DOCTYPE html>
   ul.clean li { margin-bottom:4px; font-size:0.86rem; overflow-wrap:anywhere; }
   details.samples { margin-top:6px; font-size:0.77rem; color:var(--muted); }
   details.samples summary { cursor:pointer; color:#7dd3fc; }
-  @media (max-width:860px) {
+  @media (max-width:1040px) {
     .shell { grid-template-columns:1fr; }
-    aside { position:static; height:auto; border-right:0; border-bottom:1px solid var(--border); padding:12px 14px; gap:10px; }
-    nav { flex-direction:row; flex-wrap:wrap; }
-    .nav-btn { width:auto; padding:7px 11px; font-size:0.82rem; }
+    aside { position:static; height:auto; border-right:0; border-bottom:1px solid var(--border); padding:11px 16px; flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+    nav { flex-direction:row; flex-wrap:wrap; gap:4px; }
+    .nav-btn { width:auto; padding:6px 11px; font-size:0.82rem; }
     .sys-card { display:none; }
-    .mobile-status { display:flex; }
-    main { padding:16px 12px 48px; }
+    .mobile-status { display:flex; width:100%; }
+    main { padding:16px 16px 48px; }
+  }
+  @media (max-width:540px) {
     .hero-bar { flex-direction:column; }
-    .hero-bar button { padding:12px; }
+    .hero-bar > button { padding:12px; }
+    main { padding:14px 12px 48px; }
   }
 </style>
 </head>
@@ -194,10 +204,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </nav>
     <div class="mobile-status" id="mobileStatus">Ollama: probing &middot; OSS: 0</div>
     <div class="sys-card">
-      <div class="sys-row"><span><span id="dotOllama" class="dot"></span>Ollama</span><span class="sys-val" id="lblOllama">probing</span></div>
-      <div class="sys-row"><span><span id="dotCloud" class="dot"></span>Cloud</span><span class="sys-val" id="lblCloud">0 keys</span></div>
-      <div class="sys-row"><span><span id="dotTools" class="dot"></span>OSS Tools</span><span class="sys-val" id="lblTools">0/7</span></div>
-      <div class="sys-row"><span>Cache</span><span class="sys-val">disk + mem</span></div>
+      <div class="sys-row"><span class="sys-label"><span id="dotOllama" class="dot"></span>Ollama</span><span class="sys-val" id="lblOllama">probing</span></div>
+      <div class="sys-row"><span class="sys-label"><span id="dotCloud" class="dot"></span>Cloud</span><span class="sys-val" id="lblCloud">0 keys</span></div>
+      <div class="sys-row"><span class="sys-label"><span id="dotTools" class="dot"></span>OSS Tools</span><span class="sys-val" id="lblTools">0/7</span></div>
+      <div class="sys-row"><span class="sys-label">Cache</span><span class="sys-val">disk + mem</span></div>
     </div>
   </aside>
 
@@ -223,13 +233,20 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
         <form id="scanForm">
           <div id="urlGroup" class="hero-bar">
-            <input id="url" type="text" aria-label="Website URL" placeholder="https://example.com or http://127.0.0.1:3000">
+            <div class="input-wrap">
+              <input id="url" type="text" aria-label="Website URL" placeholder="https://example.com or http://127.0.0.1:3000">
+              <button type="button" class="clear-x" id="clearUrlX" aria-label="Clear URL">&times;</button>
+            </div>
             <button id="submitBtn" type="submit">Run Audit</button>
           </div>
           <div id="codeGroup" class="hero-bar hidden">
-            <input id="codeDir" type="text" aria-label="Local project folder path" placeholder="C:\path\to\your\project">
+            <div class="input-wrap">
+              <input id="codeDir" type="text" aria-label="Local project folder path" placeholder="C:\path\to\your\project">
+              <button type="button" class="clear-x" id="clearCodeX" aria-label="Clear folder path">&times;</button>
+            </div>
             <button id="submitCodeBtn" type="submit">Audit Code</button>
           </div>
+          <div id="pasteWarn" class="paste-warn hidden">Looks like two URLs got pasted together — click &times; and paste a single URL.</div>
 
           <details class="opts">
             <summary>Options &amp; AI model settings</summary>
@@ -280,7 +297,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <div class="panel">
           <div class="top-bar" style="margin-bottom:12px">
             <div>
-              <h2 id="dashTitle" style="margin:0;font-size:1.18rem">Audit Result</h2>
+              <h2 id="dashTitle" class="title-clip" style="margin:0;font-size:1.18rem">Audit Result</h2>
+              <p id="dashUrlSub" class="url-sub"></p>
               <p id="dashMeta" class="muted"></p>
             </div>
             <div class="btns" style="margin:0">
@@ -487,21 +505,46 @@ INDEX_HTML = r"""<!DOCTYPE html>
     document.getElementById('url').value = location.origin + '/';
   });
 
+  function cleanTargetLabel(raw) {
+    if (!raw) return 'Audit Result';
+    try {
+      const u = new URL(raw);
+      const p = u.pathname === '/' ? '' : u.pathname.replace(/\/$/, '');
+      const label = u.hostname + (p.length > 36 ? p.slice(0, 35) + '…' : p);
+      return label || raw;
+    } catch {
+      const parts = String(raw).split(/[\\/]/).filter(Boolean);
+      return parts.slice(-2).join('/') || raw;
+    }
+  }
+  function checkPastedUrl() {
+    const val = document.getElementById('url').value.trim();
+    const glued = /[^\s?&=]https?:\/\//i.test(val.slice(8));
+    document.getElementById('pasteWarn').classList.toggle('hidden', !glued);
+  }
+  document.getElementById('url').addEventListener('input', checkPastedUrl);
+  document.getElementById('clearUrlX').addEventListener('click', () => {
+    const el = document.getElementById('url'); el.value = ''; el.focus(); checkPastedUrl();
+  });
+  document.getElementById('clearCodeX').addEventListener('click', () => {
+    const el = document.getElementById('codeDir'); el.value = ''; el.focus();
+  });
+
   function makeRingCard(label, score) {
-    const r = 34, circ = 2 * Math.PI * r;
+    const r = 30, circ = 2 * Math.PI * r;
     const pct = Math.max(0, Math.min(100, Number(score || 0)));
     const dash = (pct / 100) * circ;
     const col = scoreColor(pct);
     const card = document.createElement('div'); card.className = 'ring-card';
     const wrap = document.createElement('div'); wrap.className = 'ring-wrap';
     const NS = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 82 82');
+    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 72 72');
     const bg = document.createElementNS(NS, 'circle');
-    bg.setAttribute('cx', '41'); bg.setAttribute('cy', '41'); bg.setAttribute('r', String(r));
-    bg.setAttribute('fill', 'none'); bg.setAttribute('stroke', '#1f2b3d'); bg.setAttribute('stroke-width', '7');
+    bg.setAttribute('cx', '36'); bg.setAttribute('cy', '36'); bg.setAttribute('r', String(r));
+    bg.setAttribute('fill', 'none'); bg.setAttribute('stroke', '#1f2b3d'); bg.setAttribute('stroke-width', '6');
     const fg = document.createElementNS(NS, 'circle');
-    fg.setAttribute('cx', '41'); fg.setAttribute('cy', '41'); fg.setAttribute('r', String(r));
-    fg.setAttribute('fill', 'none'); fg.setAttribute('stroke', col); fg.setAttribute('stroke-width', '7');
+    fg.setAttribute('cx', '36'); fg.setAttribute('cy', '36'); fg.setAttribute('r', String(r));
+    fg.setAttribute('fill', 'none'); fg.setAttribute('stroke', col); fg.setAttribute('stroke-width', '6');
     fg.setAttribute('stroke-linecap', 'round');
     fg.setAttribute('stroke-dasharray', dash.toFixed(1) + ' ' + circ.toFixed(1));
     svg.append(bg, fg);
@@ -599,7 +642,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
     state.currentReportJson = jsonName;
     state.currentReportObj = r;
     document.getElementById('resultDash').classList.remove('hidden');
-    document.getElementById('dashTitle').textContent = r.target || jsonName;
+    const rawTarget = r.target || jsonName;
+    const titleEl = document.getElementById('dashTitle');
+    titleEl.textContent = cleanTargetLabel(rawTarget);
+    titleEl.title = rawTarget;
+    const subEl = document.getElementById('dashUrlSub');
+    subEl.textContent = rawTarget;
+    subEl.title = rawTarget;
     document.getElementById('dashMeta').textContent = (r.generated_at || '').replace('T', ' ').replace('+00:00', 'Z')
       + ' · ' + (r.pages_scanned || 0) + ' page(s) · ' + (r.assets_checked || 0) + ' asset(s) · ' + (r.files_scanned || 0) + ' file(s)';
     const stem = jsonName.replace(/\.json$/, '');
