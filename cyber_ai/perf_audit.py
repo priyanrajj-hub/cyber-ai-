@@ -61,7 +61,7 @@ def audit_page_performance(snapshot: PageSnapshot, parsed: ParsedHTML) -> list[F
             Finding(
                 id="PERF_LARGE_HTML",
                 category="performance",
-                severity="medium",
+                severity="high" if t.decoded_bytes > 750 * 1024 else "medium",
                 title=f"Large HTML document ({t.decoded_bytes // 1024} KiB decoded)",
                 description="Oversized HTML delays parsing, hydration, and First Contentful Paint.",
                 location=loc,

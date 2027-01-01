@@ -11,7 +11,9 @@ PASSWORD_AUTOCOMPLETE_HEADERS = ("x-powered-by", "x-aspnet-version", "x-aspnetmv
 ANALYTICS_COOKIE_PREFIXES = (
     "_ga", "_gid", "_gat", "_gcl_", "_fbp", "_uet", "kndctr_", "amcv_", "amcvs_",
     "mbox", "consent", "visitor_info", "ysc", "gps", "nid", "1p_jar", "_cfuvid", "cf_clearance",
+    "utm_", "gclid", "fbclid", "msclkid", "handl_", "_hs", "_mkto", "sbjs_",
 )
+SESSION_COOKIE_TOKENS = ("session", "jsessionid", "phpsessid", "auth", "token", "jwt", "sid", "csrf")
 
 
 def build_header_matrix(snapshot: PageSnapshot) -> list[dict[str, str]]:
@@ -21,10 +23,11 @@ def build_header_matrix(snapshot: PageSnapshot) -> list[dict[str, str]]:
     is_https = parsed.scheme == "https"
     csp = h.get("content-security-policy", "").strip()
     csp_d = _parse_csp(csp) if csp else {}
+    has_script_policy = ("script-src" in csp_d) or ("default-src" in csp_d)
     script_src = csp_d.get("script-src") or csp_d.get("default-src") or []
     csp_status = "missing"
     if csp:
-        weak = "'unsafe-eval'" in script_src or (
+        weak = (not has_script_policy) or ("'unsafe-eval'" in script_src) or (
             "'unsafe-inline'" in script_src and not any(t.startswith(("'nonce-", "'sha256-", "'sha384-")) for t in script_src)
         )
         csp_status = "weak" if weak else "pass"
@@ -191,6 +194,7 @@ def audit_page_security_passive(
         )
 
     # 2. Security headers
+    has_password_form = any(inp.get("type") == "password" for inp in parsed.inputs)
     csp = headers.get("content-security-policy", "").strip()
     csp_directives = _parse_csp(csp) if csp else {}
 
@@ -199,8 +203,8 @@ def audit_page_security_passive(
             Finding(
                 id="SEC_MISSING_CSP",
                 category="security",
-                severity="medium",
-                title="Missing Content-Security-Policy (CSP) header",
+                severity="high" if has_password_form else "medium",
+                title="Missing Content-Security-Policy (CSP) header" + (" on login page" if has_password_form else ""),
                 description="CSP restricts allowed script/style/frame origins and mitigates XSS blast radius.",
                 location=loc,
                 remediation=(
@@ -210,6 +214,19 @@ def audit_page_security_passive(
             )
         )
     elif csp:
+        if "default-src" not in csp_directives and "script-src" not in csp_directives:
+            findings.append(
+                Finding(
+                    id="SEC_CSP_MISSING_SCRIPT_POLICY",
+                    category="security",
+                    severity="medium",
+                    title="CSP defines no default-src or script-src directive",
+                    description=f"Current CSP (`{csp[:120]}`) does not restrict script or resource origins (no XSS protection).",
+                    location=loc,
+                    evidence=csp[:160],
+                    remediation="Add `default-src 'self'; script-src 'self' 'nonce-...'; object-src 'none';` alongside `frame-ancestors`.",
+                )
+            )
         script_src = csp_directives.get("script-src") or csp_directives.get("default-src") or []
         if "'unsafe-eval'" in script_src:
             findings.append(
@@ -268,8 +285,8 @@ def audit_page_security_passive(
             Finding(
                 id="SEC_MISSING_HSTS",
                 category="security",
-                severity="medium",
-                title="Missing Strict-Transport-Security (HSTS) header",
+                severity="high" if has_password_form else "medium",
+                title="Missing Strict-Transport-Security (HSTS) header" + (" on login page" if has_password_form else ""),
                 description="Without HSTS, browsers may attempt downgradeable HTTP connections on first visit.",
                 location=loc,
                 remediation="Add `Strict-Transport-Security: max-age=31536000; includeSubDomains` over HTTPS.",
@@ -310,8 +327,8 @@ def audit_page_security_passive(
             Finding(
                 id="SEC_MISSING_FRAME_PROTECTION",
                 category="security",
-                severity="medium",
-                title="Missing clickjacking protection (frame-ancestors / X-Frame-Options)",
+                severity="high" if has_password_form else "medium",
+                title="Missing clickjacking protection (frame-ancestors / X-Frame-Options)" + (" on login page" if has_password_form else ""),
                 description="Pages without framing restrictions can be embedded in malicious iframes.",
                 location=loc,
                 remediation="Add `frame-ancestors 'none'` (or `'self'`) in CSP and `X-Frame-Options: DENY`.",
@@ -432,20 +449,27 @@ def audit_page_security_passive(
             missing_flags.append("SameSite")
         if missing_flags:
             cname_l = cookie_name.lower()
-            is_auth = any(k in cname_l for k in ("session", "auth", "token", "jwt", "sid", "csrf"))
+            is_auth = any(k in cname_l for k in SESSION_COOKIE_TOKENS)
             is_analytics = any(cname_l.startswith(pfx) for pfx in ANALYTICS_COOKIE_PREFIXES)
             if is_analytics and not is_auth:
                 if "Secure" not in missing_flags:
                     continue
                 sev = "info"
+                cookie_title = "Marketing/analytics cookie(s) missing Secure flag"
+                cookie_id = "SEC_TRACKING_COOKIE_FLAGS"
             else:
-                sev = "medium" if is_auth else "low"
+                if is_auth and ("Secure" in missing_flags or "HttpOnly" in missing_flags):
+                    sev = "high"
+                else:
+                    sev = "medium" if is_auth else "low"
+                cookie_title = f"Cookie '{cookie_name}' missing flag(s): {', '.join(missing_flags)}"
+                cookie_id = "SEC_COOKIE_FLAGS"
             findings.append(
                 Finding(
-                    id="SEC_COOKIE_FLAGS",
+                    id=cookie_id,
                     category="security",
                     severity=sev,
-                    title=f"Cookie '{cookie_name}' missing flag(s): {', '.join(missing_flags)}",
+                    title=cookie_title,
                     description="Missing cookie flags increase exposure to interception, script access, or CSRF.",
                     location=loc,
                     evidence=f"Set-Cookie: {cookie_name}=<redacted>; flags missing: {', '.join(missing_flags)}",

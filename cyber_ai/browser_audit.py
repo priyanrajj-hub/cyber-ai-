@@ -113,7 +113,7 @@ def run_browser_audit(url: str, timeout_ms: int = 15000) -> tuple[list[Finding],
             Finding(
                 id="BRW_MOBILE_OVERFLOW",
                 category="browser",
-                severity="low",
+                severity="medium",
                 title="Horizontal overflow detected on mobile viewport (390px)",
                 description="Content extends wider than the mobile viewport, causing sideways scrolling.",
                 location=url,

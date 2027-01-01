@@ -762,6 +762,26 @@ class CyberAITestSuite(unittest.TestCase):
         hm = build_header_matrix(svg_snap)
         self.assertTrue(any(row["header"] == "X-Content-Type-Options" and row["status"] == "pass" for row in hm))
 
+        # 4. Partial CSP (`frame-ancestors 'self';` only) is WEAK, and JSESSIONID on login page is HIGH
+        login_html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Login</title></head><body><form><input type="password" name="pw"></form></body></html>'
+        login_snap = PageSnapshot(
+            url="https://portal.example/cas/login",
+            final_url="https://portal.example/cas/login",
+            status_code=200,
+            headers={"content-type": "text/html", "content-security-policy": "frame-ancestors 'self';"},
+            raw_headers=[("Set-Cookie", "JSESSIONID=abc123; Path=/")],
+            body=login_html.encode("utf-8"),
+            text=login_html,
+            timing=TimingMetrics(url="https://portal.example/cas/login", final_url="https://portal.example/cas/login", status_code=200),
+        )
+        login_sec = audit_page_security_passive(login_snap, parse_html(login_html), is_primary=True)
+        by_id = {f.id: f for f in login_sec}
+        self.assertIn("SEC_CSP_MISSING_SCRIPT_POLICY", by_id)
+        self.assertEqual(by_id["SEC_COOKIE_FLAGS"].severity, "high")
+        self.assertEqual(by_id["SEC_MISSING_HSTS"].severity, "high")
+        lhm = {row["header"]: row["status"] for row in build_header_matrix(login_snap)}
+        self.assertEqual(lhm["Content-Security-Policy"], "weak")
+
     def test_cache_key_uses_resolved_model_name(self) -> None:
         from cyber_ai.ai_analyst import _resolve_model
 

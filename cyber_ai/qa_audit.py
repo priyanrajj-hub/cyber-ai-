@@ -523,7 +523,7 @@ def audit_page_qa(
             Finding(
                 id="QA_MISSING_VIEWPORT",
                 category="qa",
-                severity="medium",
+                severity="high",
                 title="Missing responsive viewport meta tag",
                 description="Mobile devices will render the page zoomed out at desktop width.",
                 location=loc,
