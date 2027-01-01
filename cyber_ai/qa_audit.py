@@ -81,6 +81,7 @@ class _PageParser(HTMLParser):
         self._current_button_has_img = False
         self._label_depth = 0
         self._form_depth = 0
+        self._svg_depth = 0
 
     def handle_decl(self, decl: str) -> None:
         if decl.lower().startswith("doctype html"):
@@ -90,7 +91,9 @@ class _PageParser(HTMLParser):
         t = tag.lower()
         attr_map = {k.lower(): (v or "") for k, v in attrs}
 
-        if attr_map.get("id"):
+        if t == "svg":
+            self._svg_depth += 1
+        if attr_map.get("id") and self._svg_depth == 0:
             self.data.ids.append(attr_map["id"])
         if "style" in attr_map and attr_map["style"].strip():
             self.data.inline_styles_count += 1
@@ -266,6 +269,8 @@ class _PageParser(HTMLParser):
             self._label_depth -= 1
         elif t == "form" and self._form_depth > 0:
             self._form_depth -= 1
+        elif t == "svg" and self._svg_depth > 0:
+            self._svg_depth -= 1
 
     def handle_data(self, data: str) -> None:
         if self._in_title:
@@ -354,6 +359,21 @@ def audit_page_qa(
 ) -> list[Finding]:
     findings: list[Finding] = []
     loc = snapshot.final_url
+
+    if snapshot.status_code in (403, 429, 503):
+        findings.append(
+            Finding(
+                id="QA_WAF_CHALLENGE",
+                category="qa",
+                severity="info",
+                title=f"Automated fetch challenged/rate-limited (HTTP {snapshot.status_code})",
+                description="Site WAF or rate limiter blocked this request; HTML/security header grading was skipped for this route.",
+                location=loc,
+                evidence=f"HTTP {snapshot.status_code}",
+                remediation="Expected on WAF-protected sites during crawling; reduce max pages or audit staging directly.",
+            )
+        )
+        return findings
 
     if snapshot.status_code >= 400:
         findings.append(

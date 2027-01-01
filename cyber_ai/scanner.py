@@ -21,7 +21,7 @@ from .qa_audit import (
     extract_same_origin_pages,
     parse_html,
 )
-from .security_audit import audit_page_security_passive
+from .security_audit import audit_page_security_passive, build_header_matrix
 
 MAX_CRAWL_PAGES = 50
 MAX_ASSET_CHECKS = 50
@@ -97,6 +97,8 @@ def run_audit(
                     snapshot.final_url, timeout=min(request_timeout, 6.0), block_private_ips=block_private_ips
                 )
                 report.tls_info = snapshot.tls
+                if not snapshot.error and snapshot.status_code not in (403, 429, 503):
+                    report.header_matrix = build_header_matrix(snapshot)
 
             report.timings.append(snapshot.timing)
             report.pages_scanned += 1

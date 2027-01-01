@@ -28,96 +28,141 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SentinelAudit — Local Defensive Cybersecurity &amp; AI Workbench</title>
-<meta name="description" content="Local-first defensive cybersecurity, QA, accessibility, performance, and open-weight AI audit workbench.">
+<title>SentinelAudit — Security, QA &amp; Performance Workbench</title>
+<meta name="description" content="Local-first defensive web security posture, QA, accessibility, performance, and open-weight AI audit workbench.">
 <style>
   :root {
     color-scheme: dark;
-    --bg:#070b11; --sidebar:#0c121b; --panel:#101722; --card:#151f2d; --card2:#1a2636;
-    --border:#223044; --text:#e6edf5; --muted:#91a2b8; --accent:#2dd4bf; --accent2:#38bdf8;
-    --ok:#34d399; --warn:#f5c542; --err:#fb7185; --high:#fb923c;
+    --bg:#060a10; --sidebar:#0a0f18; --panel:#0e1521; --card:#131c2b; --card2:#192436;
+    --border:#202d42; --border2:#2b3d57; --text:#ecf2f8; --muted:#8fa0b5;
+    --accent:#14b8a6; --accent2:#38bdf8;
+    --ok:#22c55e; --warn:#f59e0b; --err:#f43f5e; --high:#fb923c;
   }
   * { box-sizing:border-box; }
-  html, body { margin:0; padding:0; background:var(--bg); color:var(--text); font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; min-height:100vh; overflow-x:hidden; }
-  .shell { display:grid; grid-template-columns:250px minmax(0, 1fr); min-height:100vh; }
+  html, body { margin:0; padding:0; background:var(--bg); color:var(--text); font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; min-height:100vh; overflow-x:hidden; -webkit-font-smoothing:antialiased; }
+  .shell { display:grid; grid-template-columns:236px minmax(0,1fr); min-height:100vh; }
   aside { background:var(--sidebar); border-right:1px solid var(--border); padding:20px 14px; display:flex; flex-direction:column; gap:18px; position:sticky; top:0; height:100vh; }
-  .brand { display:flex; align-items:center; gap:10px; padding:4px 4px; }
-  .logo { width:34px; height:34px; border-radius:9px; background:linear-gradient(135deg,#0f766e,#0284c7); display:flex; align-items:center; justify-content:center; font-weight:900; font-size:0.95rem; color:#ecfeff; flex-shrink:0; }
-  .brand-name { font-weight:800; font-size:1.05rem; letter-spacing:-0.02em; }
-  .brand-sub { font-size:0.62rem; color:var(--accent); font-weight:700; letter-spacing:0.06em; white-space:nowrap; }
-  nav { display:flex; flex-direction:column; gap:4px; }
-  .nav-btn { display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:transparent; color:var(--muted); border:1px solid transparent; border-radius:9px; padding:10px 12px; font-size:0.9rem; font-weight:600; cursor:pointer; margin:0; }
+  .brand { display:flex; align-items:center; gap:10px; padding:2px 4px; }
+  .logo { width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg,#0d9488,#0284c7); display:flex; align-items:center; justify-content:center; font-weight:900; font-size:0.9rem; color:#f0fdfa; flex-shrink:0; box-shadow:0 4px 16px #0d948833; }
+  .brand-name { font-weight:800; font-size:1.02rem; letter-spacing:-0.02em; }
+  .brand-sub { font-size:0.62rem; color:var(--accent); font-weight:700; letter-spacing:0.08em; white-space:nowrap; }
+  nav { display:flex; flex-direction:column; gap:3px; }
+  .nav-btn { display:flex; align-items:center; gap:10px; width:100%; text-align:left; background:transparent; color:var(--muted); border:1px solid transparent; border-radius:9px; padding:9px 12px; font-size:0.88rem; font-weight:600; cursor:pointer; }
   .nav-btn:hover { background:var(--card); color:var(--text); }
-  .nav-btn.active { background:#11292d; color:var(--accent); border-color:#1f4d4f; }
-  .sys-card { margin-top:auto; background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; font-size:0.78rem; color:var(--muted); display:flex; flex-direction:column; gap:6px; }
-  .sys-row { display:flex; justify-content:space-between; align-items:center; gap:6px; }
-  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); display:inline-block; margin-right:6px; }
-  .dot.ok { background:var(--ok); box-shadow:0 0 8px #34d39988; }
-  main { padding:24px 28px 64px; max-width:1180px; width:100%; min-width:0; }
-  .top-bar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; margin-bottom:20px; }
-  h1 { margin:0; font-size:1.48rem; letter-spacing:-0.02em; }
-  h2 { margin:0 0 10px; font-size:1.05rem; }
-  h3 { margin:0 0 6px; font-size:0.94rem; }
-  .muted { color:var(--muted); font-size:0.86rem; margin:2px 0 0; }
-  .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:18px 20px; margin-bottom:16px; min-width:0; max-width:100%; overflow:hidden; }
+  .nav-btn.active { background:#0d2528; color:#5eead4; border-color:#1a484a; }
+  .sys-card { margin-top:auto; background:var(--panel); border:1px solid var(--border); border-radius:11px; padding:11px 12px; font-size:0.76rem; color:var(--muted); display:flex; flex-direction:column; gap:7px; }
+  .sys-row { display:flex; justify-content:space-between; align-items:center; gap:8px; min-width:0; }
+  .sys-row > span:first-child { display:inline-flex; align-items:center; white-space:nowrap; flex-shrink:0; }
+  .sys-val { color:var(--text); font-weight:600; max-width:118px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--muted); display:inline-block; margin-right:6px; flex-shrink:0; }
+  .dot.ok { background:var(--ok); box-shadow:0 0 8px #22c55e88; }
+  main { padding:26px 32px 64px; max-width:1160px; width:100%; min-width:0; margin:0 auto; }
+  .top-bar { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-end; gap:12px; margin-bottom:20px; }
+  h1 { margin:0; font-size:1.58rem; letter-spacing:-0.025em; font-weight:800; }
+  h2 { margin:0 0 12px; font-size:1.02rem; letter-spacing:-0.01em; font-weight:700; }
+  h3 { margin:0 0 6px; font-size:0.9rem; font-weight:700; color:#d7e3f0; }
+  .muted { color:var(--muted); font-size:0.86rem; margin:3px 0 0; }
+  .panel { background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:20px 22px; margin-bottom:16px; min-width:0; max-width:100%; overflow:hidden; }
   .tab { display:none; min-width:0; }
   .tab.active { display:block; }
-  label { display:block; font-size:0.72rem; color:var(--muted); margin:10px 0 4px; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; }
+
+  /* Hero search bar */
+  .mode-pills { display:inline-flex; background:var(--card); border:1px solid var(--border); border-radius:10px; padding:3px; margin-bottom:14px; gap:2px; }
+  .mode-btn { background:transparent; color:var(--muted); border:0; border-radius:7px; padding:6px 14px; font-size:0.82rem; font-weight:700; cursor:pointer; }
+  .mode-btn.active { background:var(--card2); color:var(--text); box-shadow:0 1px 4px #0006; }
+  .hero-bar { display:flex; gap:10px; align-items:stretch; }
+  .hero-bar input { flex:1; background:#090e16; border:1px solid var(--border2); border-radius:11px; padding:13px 16px; font-size:1rem; color:var(--text); }
+  .hero-bar input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px #14b8a622; }
+  .hero-bar button { padding:0 24px; border-radius:11px; font-size:0.95rem; white-space:nowrap; }
+  details.opts { margin-top:12px; }
+  details.opts summary { cursor:pointer; color:var(--muted); font-size:0.82rem; font-weight:600; user-select:none; }
+  details.opts summary:hover { color:var(--text); }
+  .opts-body { margin-top:12px; padding-top:12px; border-top:1px solid var(--border); }
+
+  label { display:block; font-size:0.71rem; color:var(--muted); margin:10px 0 4px; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; }
   input[type=text], input[type=number], select, textarea { width:100%; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:9px; padding:9px 11px; font-size:0.9rem; font-family:inherit; }
   textarea { resize:vertical; min-height:70px; }
   input:focus, select:focus, textarea:focus { outline:none; border-color:var(--accent); }
   .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; align-items:end; }
-  .grid4 { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:10px; align-items:end; }
-  .checks { display:flex; flex-wrap:wrap; gap:14px; margin-top:12px; font-size:0.84rem; }
-  .chk { display:inline-flex; align-items:center; gap:6px; cursor:pointer; color:var(--text); text-transform:none; letter-spacing:0; margin:0; font-weight:500; font-size:0.85rem; }
-  .btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; align-items:center; }
-  button { background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#04131a; border:0; border-radius:9px; padding:9px 16px; font-weight:800; cursor:pointer; font-size:0.88rem; }
+  .grid4 { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; align-items:end; }
+  .checks { display:flex; flex-wrap:wrap; gap:14px; margin-top:12px; }
+  .chk { display:inline-flex; align-items:center; gap:6px; cursor:pointer; color:var(--text); text-transform:none; letter-spacing:0; margin:0; font-weight:500; font-size:0.84rem; }
+  .btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; align-items:center; }
+  button { background:linear-gradient(135deg,#14b8a6,#0ea5e9); color:#04131a; border:0; border-radius:9px; padding:9px 16px; font-weight:800; cursor:pointer; font-size:0.88rem; }
+  button:hover:not(:disabled) { filter:brightness(1.06); }
   button.secondary { background:var(--card2); color:var(--text); border:1px solid var(--border); font-weight:600; }
-  button.chip { background:var(--card); color:var(--muted); border:1px solid var(--border); border-radius:999px; padding:5px 11px; font-size:0.77rem; font-weight:600; }
-  button.chip:hover, button.chip.active { color:var(--accent); border-color:var(--accent); background:#0f282a; }
-  button.danger { background:#351620; color:#fda4af; border:1px solid #6b2434; padding:5px 10px; font-size:0.76rem; }
-  button.small { padding:5px 10px; font-size:0.78rem; }
-  button:disabled { opacity:0.5; cursor:wait; }
-  .status { margin-top:10px; font-size:0.88rem; min-height:20px; }
-  .ok { color:var(--ok); } .warn { color:var(--warn); } .err { color:var(--err); } .high { color:var(--high); }
+  button.chip { background:var(--card); color:var(--muted); border:1px solid var(--border); border-radius:999px; padding:5px 11px; font-size:0.76rem; font-weight:600; }
+  button.chip:hover, button.chip.active { color:#5eead4; border-color:#14b8a6; background:#0d2528; }
+  button.danger { background:#33141e; color:#fda4af; border:1px solid #6b2236; padding:5px 10px; font-size:0.76rem; font-weight:700; }
+  button.small { padding:5px 10px; font-size:0.77rem; }
+  button:disabled { opacity:0.55; cursor:wait; }
+  .status { margin-top:10px; font-size:0.86rem; min-height:18px; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .err { color:var(--err); }
+
+  /* Score Rings */
+  .rings-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:12px; margin-bottom:14px; }
+  .ring-card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 10px; display:flex; flex-direction:column; align-items:center; text-align:center; }
+  .ring-wrap { position:relative; width:82px; height:82px; }
+  .ring-wrap svg { transform:rotate(-90deg); width:82px; height:82px; }
+  .ring-num { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:1.35rem; font-weight:900; letter-spacing:-0.03em; }
+  .ring-lbl { margin-top:8px; font-size:0.72rem; font-weight:800; letter-spacing:0.08em; color:var(--muted); text-transform:uppercase; }
+
+  /* Telemetry & Header Matrix */
+  .tele-strip { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+  .tele-pill { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:6px 10px; font-size:0.78rem; color:var(--muted); }
+  .tele-pill strong { color:var(--text); }
+  .hdr-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(215px,1fr)); gap:8px; }
+  .hdr-tile { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .hdr-top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .hdr-name { font-size:0.8rem; font-weight:700; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .hdr-val { font-size:0.73rem; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
   .stat { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
   .stat .lbl { font-size:0.68rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.08em; font-weight:700; }
-  .stat .val { font-size:1.55rem; font-weight:800; margin-top:2px; }
-  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.68rem; font-weight:800; border:1px solid var(--border); letter-spacing:0.04em; background:var(--card2); color:var(--muted); }
+  .stat .val { font-size:1.45rem; font-weight:800; margin-top:2px; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:0.67rem; font-weight:800; border:1px solid var(--border); letter-spacing:0.04em; background:var(--card2); color:var(--muted); white-space:nowrap; }
   .pill.critical { color:#fda4af; border-color:#7f1d1d; background:#3b0f18; }
   .pill.high { color:#fdba74; border-color:#7c2d12; background:#36180a; }
   .pill.medium { color:#fde047; border-color:#713f12; background:#2c1e07; }
   .pill.low { color:#7dd3fc; border-color:#075985; background:#0b2333; }
   .pill.info { color:#cbd5e1; }
-  .pill.ready { color:#6ee7b7; border-color:#065f46; background:#06281f; }
+  .pill.pass, .pill.ready { color:#86efac; border-color:#14532d; background:#052e16; }
+  .pill.weak { color:#fde047; border-color:#713f12; background:#2c1e07; }
+  .pill.missing { color:#fda4af; border-color:#7f1d1d; background:#3b0f18; }
+  .pill.count { color:#5eead4; border-color:#115e59; background:#042f2e; }
+
   .table-wrap { overflow-x:auto; max-width:100%; -webkit-overflow-scrolling:touch; }
-  table { width:100%; border-collapse:collapse; font-size:0.84rem; }
+  table { width:100%; border-collapse:collapse; font-size:0.83rem; }
   th, td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--border); vertical-align:middle; }
-  th { color:var(--muted); font-size:0.71rem; text-transform:uppercase; letter-spacing:0.05em; white-space:nowrap; }
+  th { color:var(--muted); font-size:0.7rem; text-transform:uppercase; letter-spacing:0.06em; white-space:nowrap; }
   td.nowrap { white-space:nowrap; }
   td.target-cell { max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   a { color:var(--accent2); text-decoration:none; }
   a:hover { text-decoration:underline; }
-  .finding { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:9px; min-width:0; overflow-wrap:anywhere; }
+
+  .finding { background:var(--card); border:1px solid var(--border); border-radius:11px; padding:13px 15px; margin-bottom:9px; min-width:0; overflow-wrap:anywhere; }
   .finding-head { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-bottom:5px; }
-  .finding p { margin:4px 0; font-size:0.87rem; color:#d2dceb; overflow-wrap:anywhere; }
-  .meta { font-size:0.78rem; color:var(--muted); overflow-wrap:anywhere; word-break:break-word; }
-  .fix-box { margin-top:7px; background:#0b241d; border:1px solid #1b4d3e; border-radius:8px; padding:8px 10px; font-size:0.83rem; color:#b7f5dc; overflow-wrap:anywhere; word-break:break-word; }
-  .patch-out { margin-top:8px; background:#0b111a; border:1px solid #244059; border-radius:8px; padding:10px; font-size:0.82rem; overflow-wrap:anywhere; }
-  pre { background:#060a0f; border:1px solid var(--border); border-radius:8px; padding:10px; overflow-x:auto; font-size:0.79rem; margin:6px 0 0; color:#d9f99d; white-space:pre-wrap; word-break:break-word; }
-  code { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:0.84em; background:#0a1017; padding:1px 5px; border-radius:4px; }
-  .chat-log { max-height:420px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; margin-bottom:12px; padding-right:4px; }
-  .msg { padding:10px 13px; border-radius:10px; font-size:0.88rem; word-break:break-word; max-width:92%; line-height:1.5; }
-  .msg.user { align-self:flex-end; background:#0f2d3a; border:1px solid #1e5670; color:#e0f2fe; white-space:pre-wrap; }
+  .finding p { margin:4px 0; font-size:0.86rem; color:#d2dceb; overflow-wrap:anywhere; }
+  .meta { font-size:0.77rem; color:var(--muted); overflow-wrap:anywhere; word-break:break-word; }
+  .fix-box { margin-top:7px; background:#07231b; border:1px solid #164e3e; border-radius:8px; padding:8px 10px; font-size:0.82rem; color:#bbf7d0; overflow-wrap:anywhere; word-break:break-word; }
+  .patch-out { margin-top:8px; background:#0a111a; border:1px solid #1e4263; border-radius:8px; padding:10px; font-size:0.82rem; overflow-wrap:anywhere; }
+  pre { background:#05080d; border:1px solid var(--border); border-radius:8px; padding:10px; overflow-x:auto; font-size:0.79rem; margin:6px 0 0; color:#d9f99d; white-space:pre-wrap; word-break:break-word; }
+  code { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:0.84em; background:#090f17; padding:1px 5px; border-radius:4px; }
+  .chat-log { max-height:440px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; margin-bottom:12px; padding-right:4px; }
+  .msg { padding:11px 14px; border-radius:11px; font-size:0.88rem; word-break:break-word; max-width:92%; line-height:1.55; }
+  .msg.user { align-self:flex-end; background:#0e2f3d; border:1px solid #1c5a75; color:#e0f2fe; white-space:pre-wrap; }
   .msg.assistant { align-self:flex-start; background:var(--card); border:1px solid var(--border); }
+  .msg h4 { margin:8px 0 3px; font-size:0.9rem; color:#5eead4; }
   .msg .m-meta { font-size:0.7rem; color:var(--muted); margin-top:6px; }
   .mobile-status { display:none; font-size:0.74rem; color:var(--muted); gap:10px; flex-wrap:wrap; padding:2px 2px; }
   .hidden { display:none !important; }
-  .progress { height:4px; background:var(--card2); border-radius:999px; overflow:hidden; margin-top:8px; }
-  .progress > div { height:100%; width:40%; background:linear-gradient(90deg,var(--accent),var(--accent2)); animation:slide 1.1s infinite ease-in-out; }
-  @keyframes slide { 0%{transform:translateX(-100%)} 100%{transform:translateX(260%)} }
+  .progress { height:4px; background:var(--card2); border-radius:999px; overflow:hidden; margin-top:10px; }
+  .progress > div { height:100%; width:36%; background:linear-gradient(90deg,var(--accent),var(--accent2)); animation:slide 1.1s infinite ease-in-out; }
+  @keyframes slide { 0%{transform:translateX(-100%)} 100%{transform:translateX(300%)} }
   ul.clean { margin:5px 0 0 18px; padding:0; }
   ul.clean li { margin-bottom:4px; font-size:0.86rem; overflow-wrap:anywhere; }
+  details.samples { margin-top:6px; font-size:0.77rem; color:var(--muted); }
+  details.samples summary { cursor:pointer; color:#7dd3fc; }
   @media (max-width:860px) {
     .shell { grid-template-columns:1fr; }
     aside { position:static; height:auto; border-right:0; border-bottom:1px solid var(--border); padding:12px 14px; gap:10px; }
@@ -126,6 +171,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
     .sys-card { display:none; }
     .mobile-status { display:flex; }
     main { padding:16px 12px 48px; }
+    .hero-bar { flex-direction:column; }
+    .hero-bar button { padding:12px; }
   }
 </style>
 </head>
@@ -140,17 +187,17 @@ INDEX_HTML = r"""<!DOCTYPE html>
       </div>
     </div>
     <nav>
-      <button class="nav-btn active" data-tab="audit">Audit Workbench</button>
+      <button class="nav-btn active" data-tab="audit">Audit</button>
       <button class="nav-btn" data-tab="reports">Reports &amp; Diff</button>
       <button class="nav-btn" data-tab="chat">AI Assistant</button>
       <button class="nav-btn" data-tab="models">Models &amp; Tools</button>
     </nav>
     <div class="mobile-status" id="mobileStatus">Ollama: probing &middot; OSS: 0</div>
     <div class="sys-card">
-      <div class="sys-row"><span><span id="dotOllama" class="dot"></span>Ollama</span><strong id="lblOllama">probing</strong></div>
-      <div class="sys-row"><span><span id="dotCloud" class="dot"></span>Free Cloud</span><strong id="lblCloud">0</strong></div>
-      <div class="sys-row"><span><span id="dotTools" class="dot"></span>OSS Tools</span><strong id="lblTools">0</strong></div>
-      <div class="sys-row"><span>Cache</span><span>disk + mem</span></div>
+      <div class="sys-row"><span><span id="dotOllama" class="dot"></span>Ollama</span><span class="sys-val" id="lblOllama">probing</span></div>
+      <div class="sys-row"><span><span id="dotCloud" class="dot"></span>Cloud</span><span class="sys-val" id="lblCloud">0 keys</span></div>
+      <div class="sys-row"><span><span id="dotTools" class="dot"></span>OSS Tools</span><span class="sys-val" id="lblTools">0/7</span></div>
+      <div class="sys-row"><span>Cache</span><span class="sys-val">disk + mem</span></div>
     </div>
   </aside>
 
@@ -159,93 +206,126 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <section id="tab-audit" class="tab active">
       <div class="top-bar">
         <div>
-          <h1>Defensive Audit Workbench</h1>
-          <p class="muted">Passive HTTP/TLS posture, QA/link/anchor/glitch scan, offline code &amp; OSS SAST/SCA, performance &amp; loopback bench.</p>
+          <h1>Audit a website or repo</h1>
+          <p class="muted">Read-only security headers, TLS, QA glitches, performance timings, and offline static analysis — deduplicated &amp; scored fairly.</p>
         </div>
         <div class="btns" style="margin:0">
-          <button type="button" class="chip" id="presetSelfRepo">Preset: This Repo</button>
-          <button type="button" class="chip" id="presetSelfUrl">Preset: This App :port</button>
+          <button type="button" class="chip" id="presetSelfRepo">This Repo</button>
+          <button type="button" class="chip" id="presetSelfUrl">This App</button>
         </div>
       </div>
 
       <div class="panel">
+        <div class="mode-pills" role="tablist" aria-label="Scan mode">
+          <button type="button" class="mode-btn active" id="modeUrlBtn">Website URL</button>
+          <button type="button" class="mode-btn" id="modeCodeBtn">Local Codebase</button>
+        </div>
+
         <form id="scanForm">
-          <div class="grid2">
-            <div>
-              <label for="url">Target URL (optional if auditing code)</label>
-              <input id="url" type="text" placeholder="https://example.com or http://127.0.0.1:3000">
-            </div>
-            <div>
-              <label for="codeDir">Local Code Directory (scanned offline)</label>
-              <input id="codeDir" type="text" placeholder="C:\path\to\project">
-            </div>
+          <div id="urlGroup" class="hero-bar">
+            <input id="url" type="text" aria-label="Website URL" placeholder="https://example.com or http://127.0.0.1:3000">
+            <button id="submitBtn" type="submit">Run Audit</button>
           </div>
-          <div class="grid4">
-            <div>
-              <label for="maxPages">Max Pages (1–50)</label>
-              <input id="maxPages" type="number" min="1" max="50" value="8">
-            </div>
-            <div>
-              <label for="maxAssets">Max Assets (0–50)</label>
-              <input id="maxAssets" type="number" min="0" max="50" value="25">
-            </div>
-            <div>
-              <label for="benchReq">Bench Req (loopback)</label>
-              <input id="benchReq" type="number" min="1" max="200" value="40">
-            </div>
-            <div>
-              <label for="benchConc">Concurrency (1–20)</label>
-              <input id="benchConc" type="number" min="1" max="20" value="5">
-            </div>
+          <div id="codeGroup" class="hero-bar hidden">
+            <input id="codeDir" type="text" aria-label="Local project folder path" placeholder="C:\path\to\your\project">
+            <button id="submitCodeBtn" type="submit">Audit Code</button>
           </div>
-          <div class="grid2">
-            <div>
-              <label for="aiProvider">AI Backend (open-weight / free failover)</label>
-              <select id="aiProvider">
-                <option value="auto">auto (best local / free failover)</option>
-                <option value="ollama">ollama (local open weights)</option>
-                <option value="openrouter">openrouter (:free router)</option>
-                <option value="groq">groq (fast free tier)</option>
-                <option value="gemini">gemini (AI Studio free tier)</option>
-                <option value="huggingface">huggingface (router API)</option>
-                <option value="openai_compat">openai_compat (LM Studio / llama.cpp)</option>
-                <option value="offline">offline (OWASP rules)</option>
-              </select>
+
+          <details class="opts">
+            <summary>Options &amp; AI model settings</summary>
+            <div class="opts-body">
+              <div class="grid4">
+                <div><label for="maxPages">Max Pages</label><input id="maxPages" type="number" min="1" max="50" value="8"></div>
+                <div><label for="maxAssets">Max Assets</label><input id="maxAssets" type="number" min="0" max="50" value="25"></div>
+                <div><label for="benchReq">Bench Req (local)</label><input id="benchReq" type="number" min="1" max="200" value="40"></div>
+                <div><label for="benchConc">Concurrency</label><input id="benchConc" type="number" min="1" max="20" value="5"></div>
+              </div>
+              <div class="grid2">
+                <div>
+                  <label for="aiProvider">AI Backend</label>
+                  <select id="aiProvider">
+                    <option value="auto">auto (best local / free failover)</option>
+                    <option value="ollama">ollama (local open weights)</option>
+                    <option value="openrouter">openrouter (:free router)</option>
+                    <option value="groq">groq (fast free tier)</option>
+                    <option value="gemini">gemini (AI Studio free tier)</option>
+                    <option value="huggingface">huggingface (router API)</option>
+                    <option value="openai_compat">openai_compat (LM Studio / llama.cpp)</option>
+                    <option value="offline">offline (OWASP rules)</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="aiModel">Model Override</label>
+                  <input id="aiModel" type="text" list="ollamaModelList" placeholder="auto-picks best local model">
+                  <datalist id="ollamaModelList"></datalist>
+                </div>
+              </div>
+              <div class="checks">
+                <label class="chk"><input type="checkbox" id="useBrowser" checked> Playwright check</label>
+                <label class="chk"><input type="checkbox" id="useOssTools" checked> Bandit / Gitleaks / pip-audit</label>
+                <label class="chk"><input type="checkbox" id="respectRobots" checked> Respect robots.txt</label>
+                <label class="chk"><input type="checkbox" id="runBench"> Loopback benchmark</label>
+                <label class="chk"><input type="checkbox" id="useAi" checked> AI executive summary</label>
+              </div>
             </div>
-            <div>
-              <label for="aiModel">Model Override (optional)</label>
-              <input id="aiModel" type="text" list="ollamaModelList" placeholder="auto-picks best local model">
-              <datalist id="ollamaModelList"></datalist>
-            </div>
-          </div>
-          <div class="checks">
-            <label class="chk"><input type="checkbox" id="useOssTools" checked> Run installed OSS tools (Bandit / Gitleaks / pip-audit)</label>
-            <label class="chk"><input type="checkbox" id="useBrowser"> Playwright browser check</label>
-            <label class="chk"><input type="checkbox" id="runBench"> Loopback load benchmark</label>
-            <label class="chk"><input type="checkbox" id="respectRobots" checked> Respect robots.txt</label>
-            <label class="chk"><input type="checkbox" id="useAi" checked> AI summary (compact &amp; cached)</label>
-          </div>
-          <div class="btns">
-            <button id="submitBtn" type="submit">Start Defensive Audit</button>
-            <button id="clearBtn" type="button" class="secondary">Clear</button>
-          </div>
+          </details>
+
           <div id="scanBar" class="progress hidden"><div></div></div>
           <div id="status" class="status"></div>
         </form>
       </div>
 
-      <div id="liveResult" class="panel hidden">
-        <div class="top-bar" style="margin-bottom:10px">
-          <h2 id="liveTitle" style="margin:0">Latest Audit</h2>
-          <div class="btns" style="margin:0">
-            <button type="button" class="secondary small" id="liveOpenViewer">Inspect Findings &amp; Fix</button>
-            <button type="button" class="secondary small" id="liveAskAi">Ask AI About This</button>
+      <!-- EXECUTIVE RESULT DASHBOARD (LIVE OR LOADED) -->
+      <div id="resultDash" class="hidden">
+        <div class="panel">
+          <div class="top-bar" style="margin-bottom:12px">
+            <div>
+              <h2 id="dashTitle" style="margin:0;font-size:1.18rem">Audit Result</h2>
+              <p id="dashMeta" class="muted"></p>
+            </div>
+            <div class="btns" style="margin:0">
+              <button type="button" class="secondary small" id="dashAskAi">Ask AI</button>
+              <a id="dashHtmlLink" class="pill" target="_blank" rel="noopener noreferrer">Open HTML</a>
+              <a id="dashMdLink" class="pill" target="_blank" rel="noopener noreferrer">Markdown</a>
+              <a id="dashJsonLink" class="pill" target="_blank" rel="noopener noreferrer">JSON</a>
+            </div>
+          </div>
+
+          <div id="dashRings" class="rings-row"></div>
+          <div id="dashTele" class="tele-strip"></div>
+
+          <div style="background:var(--card);border:1px solid var(--border);border-radius:11px;padding:14px 16px">
+            <div class="meta" id="dashAiMeta"></div>
+            <p id="dashAiText" style="margin:6px 0 6px;font-size:0.91rem;line-height:1.55"></p>
+            <div id="dashAiLists"></div>
           </div>
         </div>
-        <div id="liveScores" class="grid4"></div>
-        <p id="liveAiMeta" class="muted" style="margin-top:10px"></p>
-        <p id="liveAiText" style="margin:6px 0 8px;font-size:0.92rem"></p>
-        <div id="liveLists"></div>
+
+        <div id="dashHdrPanel" class="panel hidden">
+          <h2>Security Headers &amp; TLS Matrix</h2>
+          <div id="dashHdrGrid" class="hdr-grid"></div>
+        </div>
+
+        <div id="dashFindingsPanel" class="panel">
+          <div class="top-bar" style="margin-bottom:12px">
+            <h2 id="dashFindingsTitle" style="margin:0">Unique Findings</h2>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <select id="dSev" aria-label="Filter findings by severity" style="width:auto"><option value="">All severities</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="info">Info</option></select>
+              <select id="dCat" aria-label="Filter findings by category" style="width:auto"><option value="">All categories</option><option value="security">Security</option><option value="qa">QA</option><option value="performance">Performance</option><option value="code">Code</option><option value="browser">Browser</option></select>
+            </div>
+          </div>
+          <div id="dashFindings"></div>
+        </div>
+
+        <div id="dashTimingsPanel" class="panel hidden">
+          <h2>Page Timings (ms)</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>URL</th><th>Status</th><th>TTFB</th><th>Total</th><th>Size</th><th>Encoding</th></tr></thead>
+              <tbody id="dashTimingsBody"></tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -253,10 +333,10 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <section id="tab-reports" class="tab">
       <div class="top-bar">
         <div>
-          <h1>Reports &amp; Regression Diff</h1>
-          <p class="muted">Inspect findings interactively, trigger per-finding AI fixes, export files, or diff two runs.</p>
+          <h1>Saved Reports &amp; Diff</h1>
+          <p class="muted">Click Inspect to open any scan inside the full visual dashboard, export files, or compare two runs.</p>
         </div>
-        <input id="repSearch" type="text" aria-label="Filter saved reports by target" placeholder="Filter by target..." style="max-width:240px">
+        <input id="repSearch" type="text" aria-label="Filter saved reports" placeholder="Filter by target..." style="max-width:240px">
       </div>
 
       <div class="panel">
@@ -268,26 +348,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <div id="viewerPanel" class="panel hidden">
-        <div class="top-bar" style="margin-bottom:10px">
-          <div>
-            <h2 id="viewerTitle" style="margin:0">Report Viewer</h2>
-            <p id="viewerMeta" class="muted"></p>
-          </div>
-          <div class="btns" style="margin:0">
-            <button type="button" class="secondary small" id="viewerAskAi">Open in AI Assistant</button>
-            <button type="button" class="secondary small" id="viewerClose">Close</button>
-          </div>
-        </div>
-        <div class="grid2" style="margin-bottom:12px">
-          <select id="vSev" aria-label="Filter findings by severity"><option value="">All severities</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="info">Info</option></select>
-          <select id="vCat" aria-label="Filter findings by category"><option value="">All categories</option><option value="security">Security</option><option value="qa">QA</option><option value="performance">Performance</option><option value="code">Code</option><option value="browser">Browser</option></select>
-        </div>
-        <div id="viewerFindings"></div>
-      </div>
-
       <div class="panel">
-        <h2>Compare Two Saved Runs</h2>
+        <h2>Compare Two Runs (Regression Diff)</h2>
         <div class="grid2">
           <div><label for="baseReport">Baseline JSON</label><select id="baseReport"></select></div>
           <div><label for="currReport">Current JSON</label><select id="currReport"></select></div>
@@ -302,24 +364,24 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <div class="top-bar">
         <div>
           <h1>Defensive AI Assistant</h1>
-          <p class="muted">Ask remediation, CSP, OWASP, or performance questions grounded in any saved audit report.</p>
+          <p class="muted">Ask remediation, CSP, OWASP, or performance questions grounded in any saved audit.</p>
         </div>
-        <select id="chatReportSel" aria-label="Select saved report context for AI Assistant" style="max-width:340px"><option value="">No report selected (general guidance)</option></select>
+        <select id="chatReportSel" aria-label="Select report context" style="max-width:340px"><option value="">No report selected</option></select>
       </div>
 
       <div class="panel">
         <div class="btns" style="margin:0 0 12px">
           <button type="button" class="chip qp">Top 3 fixes for a 15-minute sprint</button>
-          <button type="button" class="chip qp">Draft hardened Nginx &amp; Vercel headers for this report</button>
-          <button type="button" class="chip qp">Explain the OWASP/CWE risks in plain English</button>
-          <button type="button" class="chip qp">What are the best performance quick wins?</button>
+          <button type="button" class="chip qp">Draft hardened Nginx &amp; Vercel headers</button>
+          <button type="button" class="chip qp">Explain the OWASP/CWE risks simply</button>
+          <button type="button" class="chip qp">Best performance quick wins?</button>
         </div>
         <div id="chatLog" class="chat-log"></div>
         <form id="chatForm">
-          <textarea id="chatInput" aria-label="Ask a defensive security question" placeholder="Ask a defensive security, bug-fix, or performance question..."></textarea>
+          <textarea id="chatInput" aria-label="Ask a defensive security question" placeholder="Ask about a finding, header config, or patch..."></textarea>
           <div class="btns">
             <button id="chatSendBtn" type="submit">Send</button>
-            <button id="chatClearBtn" type="button" class="secondary">Clear Chat</button>
+            <button id="chatClearBtn" type="button" class="secondary">Clear</button>
             <span id="chatStatus" class="muted"></span>
           </div>
         </form>
@@ -330,30 +392,30 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <section id="tab-models" class="tab">
       <div class="top-bar">
         <div>
-          <h1>Open-Source Models &amp; Security Tools</h1>
-          <p class="muted">Local Ollama weights, free-tier APIs, Modelfile blueprints, and detected offline SAST/SCA tools.</p>
+          <h1>Open-Source Models &amp; Tools</h1>
+          <p class="muted">Local Ollama weights, free-tier APIs, Modelfile blueprints, and offline SAST/SCA tools.</p>
         </div>
         <div class="btns" style="margin:0">
           <button id="discoverBtn" type="button">Discover Live :free Models</button>
-          <button id="refreshToolsBtn" type="button" class="secondary">Refresh Local Probe</button>
+          <button id="refreshToolsBtn" type="button" class="secondary">Refresh</button>
         </div>
       </div>
 
       <div class="panel">
-        <h2>Provider Readiness &amp; Local Ollama Models</h2>
-        <div id="providerCards" class="grid4" style="margin-bottom:12px"></div>
-        <h3>Pulled Ollama Models (click to pre-fill Audit form)</h3>
+        <h2>Providers &amp; Pulled Ollama Models</h2>
+        <div id="providerCards" class="grid4" style="margin-bottom:12px;align-items:stretch"></div>
+        <h3>Local Ollama Models (click to select)</h3>
         <div id="ollamaChips" class="btns" style="margin-top:6px"></div>
       </div>
 
       <div id="liveDiscPanel" class="panel hidden">
-        <h2>Live Discovered Free Cloud Models</h2>
+        <h2>Live OpenRouter :free Models</h2>
         <p class="muted" id="liveDiscMeta"></p>
         <div id="liveDiscChips" class="btns" style="margin-top:8px"></div>
       </div>
 
       <div class="panel">
-        <h2>Detected Defensive Open-Source Security Tools</h2>
+        <h2>Local OSS Security Analyzers</h2>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Tool</th><th>Status</th><th>Type</th><th>Purpose / Install</th></tr></thead>
@@ -363,7 +425,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       </div>
 
       <div class="panel">
-        <h2>Curated Open-Weight &amp; Free Defensive Models</h2>
+        <h2>Curated Defensive Open-Weight Catalog</h2>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Model</th><th>ID / Source</th><th>Focus</th><th>Memory / Tier</th></tr></thead>
@@ -375,8 +437,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <div class="panel">
         <h2>Ollama Modelfile Blueprints</h2>
         <div id="modelfileChips" class="btns" style="margin:0 0 10px"></div>
-        <pre id="modelfilePre">Click a blueprint above to inspect the defensive Modelfile snippet.</pre>
-        <div class="btns"><button type="button" class="secondary small" id="copyMfBtn">Copy Modelfile</button><span id="mfNote" class="muted"></span></div>
+        <pre id="modelfilePre">Select a blueprint above to preview its Modelfile.</pre>
+        <div class="btns"><button type="button" class="secondary small" id="copyMfBtn">Copy</button><span id="mfNote" class="muted"></span></div>
       </div>
     </section>
   </main>
@@ -384,6 +446,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
 <script>
   const state = {
+    mode: 'url',
     summaries: [],
     currentReportJson: '',
     currentReportObj: null,
@@ -391,6 +454,12 @@ INDEX_HTML = r"""<!DOCTYPE html>
     repoPath: __REPO_PATH_JSON__,
   };
 
+  function shortModel(m) {
+    if (!m) return 'offline';
+    const s = String(m).replace(/^hf\.co\/[^/]+\//, '').replace(/-GGUF.*$/i, '').replace(/:latest$/, '');
+    return s.length > 22 ? s.slice(0, 21) + '…' : s;
+  }
+  function scoreColor(s) { return s >= 85 ? '#22c55e' : (s >= 65 ? '#f59e0b' : '#f43f5e'); }
   function scoreCls(s) { return s >= 85 ? 'ok' : (s >= 65 ? 'warn' : 'err'); }
 
   function switchTab(tab) {
@@ -399,34 +468,48 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
   document.querySelectorAll('.nav-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
+  function setMode(mode) {
+    state.mode = mode;
+    document.getElementById('modeUrlBtn').classList.toggle('active', mode === 'url');
+    document.getElementById('modeCodeBtn').classList.toggle('active', mode === 'code');
+    document.getElementById('urlGroup').classList.toggle('hidden', mode !== 'url');
+    document.getElementById('codeGroup').classList.toggle('hidden', mode !== 'code');
+  }
+  document.getElementById('modeUrlBtn').addEventListener('click', () => setMode('url'));
+  document.getElementById('modeCodeBtn').addEventListener('click', () => setMode('code'));
+
   document.getElementById('presetSelfRepo').addEventListener('click', () => {
-    document.getElementById('url').value = '';
+    setMode('code');
     document.getElementById('codeDir').value = state.repoPath;
   });
   document.getElementById('presetSelfUrl').addEventListener('click', () => {
+    setMode('url');
     document.getElementById('url').value = location.origin + '/';
-    document.getElementById('codeDir').value = '';
-  });
-  document.getElementById('clearBtn').addEventListener('click', () => {
-    document.getElementById('url').value = '';
-    document.getElementById('codeDir').value = '';
-    document.getElementById('status').textContent = '';
   });
 
-  function renderScoresGrid(container, r) {
-    container.innerHTML = '';
-    const add = (lbl, val, cls) => {
-      const d = document.createElement('div'); d.className = 'stat';
-      const l = document.createElement('div'); l.className = 'lbl'; l.textContent = lbl;
-      const v = document.createElement('div'); v.className = 'val ' + (cls || ''); v.textContent = val;
-      d.append(l, v); container.appendChild(d);
-    };
-    add('OVERALL', r.overall_score + '/100', scoreCls(r.overall_score));
-    for (const [k, v] of Object.entries(r.scores || {})) {
-      add(k.toUpperCase(), v + '/100', scoreCls(v));
-    }
-    const sc = r.severity_counts || {};
-    add('C / H / M / L', (sc.critical || 0) + '/' + (sc.high || 0) + '/' + (sc.medium || 0) + '/' + (sc.low || 0), '');
+  function makeRingCard(label, score) {
+    const r = 34, circ = 2 * Math.PI * r;
+    const pct = Math.max(0, Math.min(100, Number(score || 0)));
+    const dash = (pct / 100) * circ;
+    const col = scoreColor(pct);
+    const card = document.createElement('div'); card.className = 'ring-card';
+    const wrap = document.createElement('div'); wrap.className = 'ring-wrap';
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 82 82');
+    const bg = document.createElementNS(NS, 'circle');
+    bg.setAttribute('cx', '41'); bg.setAttribute('cy', '41'); bg.setAttribute('r', String(r));
+    bg.setAttribute('fill', 'none'); bg.setAttribute('stroke', '#1f2b3d'); bg.setAttribute('stroke-width', '7');
+    const fg = document.createElementNS(NS, 'circle');
+    fg.setAttribute('cx', '41'); fg.setAttribute('cy', '41'); fg.setAttribute('r', String(r));
+    fg.setAttribute('fill', 'none'); fg.setAttribute('stroke', col); fg.setAttribute('stroke-width', '7');
+    fg.setAttribute('stroke-linecap', 'round');
+    fg.setAttribute('stroke-dasharray', dash.toFixed(1) + ' ' + circ.toFixed(1));
+    svg.append(bg, fg);
+    const num = document.createElement('div'); num.className = 'ring-num'; num.style.color = col; num.textContent = String(pct);
+    wrap.append(svg, num);
+    const lbl = document.createElement('div'); lbl.className = 'ring-lbl'; lbl.textContent = label;
+    card.append(wrap, lbl);
+    return card;
   }
 
   function appendListSection(parent, heading, items) {
@@ -437,14 +520,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
     parent.append(h, ul);
   }
 
-  function renderViewerFindings() {
-    const wrap = document.getElementById('viewerFindings');
-    wrap.innerHTML = '';
-    const r = state.currentReportObj;
-    if (!r) return;
-    const sf = document.getElementById('vSev').value;
-    const cf = document.getElementById('vCat').value;
+  function renderDashFindings() {
+    const wrap = document.getElementById('dashFindings'); wrap.innerHTML = '';
+    const r = state.currentReportObj; if (!r) return;
+    const sf = document.getElementById('dSev').value;
+    const cf = document.getElementById('dCat').value;
     const items = (r.findings || []).filter(f => (!sf || f.severity === sf) && (!cf || f.category === cf));
+    document.getElementById('dashFindingsTitle').textContent = 'Unique Findings (' + items.length + ')';
     if (!items.length) {
       const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'No findings match the current filter.';
       wrap.appendChild(p); return;
@@ -454,14 +536,28 @@ INDEX_HTML = r"""<!DOCTYPE html>
       const head = document.createElement('div'); head.className = 'finding-head';
       const sevP = document.createElement('span'); sevP.className = 'pill ' + f.severity; sevP.textContent = f.severity.toUpperCase();
       const catP = document.createElement('span'); catP.className = 'pill'; catP.textContent = f.category;
-      const t = document.createElement('strong'); t.textContent = f.title;
       head.append(sevP, catP);
-      if (f.reference) { const rp = document.createElement('span'); rp.className = 'pill'; rp.textContent = f.reference; head.appendChild(rp); }
+      if (f.count && f.count > 1) {
+        const cntP = document.createElement('span'); cntP.className = 'pill count'; cntP.textContent = f.count + ' pages';
+        head.appendChild(cntP);
+      }
+      if (f.reference) {
+        const rp = document.createElement('span'); rp.className = 'pill'; rp.textContent = f.reference;
+        head.appendChild(rp);
+      }
+      const t = document.createElement('strong'); t.textContent = f.title;
       head.appendChild(t);
-      const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = 'Location: ' + f.location + ' · Rule: ' + f.id;
+      const meta = document.createElement('div'); meta.className = 'meta'; meta.textContent = f.location + ' · ' + f.id;
       const desc = document.createElement('p'); desc.textContent = f.description;
       art.append(head, meta, desc);
       if (f.evidence) { const ev = document.createElement('div'); ev.className = 'meta'; ev.textContent = 'Evidence: ' + f.evidence; art.appendChild(ev); }
+      if (f.samples && f.samples.length > 1) {
+        const det = document.createElement('details'); det.className = 'samples';
+        const sum = document.createElement('summary'); sum.textContent = 'Sample affected URLs (' + f.samples.length + ')';
+        const ul = document.createElement('ul'); ul.className = 'clean';
+        f.samples.forEach(s => { const li = document.createElement('li'); li.textContent = s; ul.appendChild(li); });
+        det.append(sum, ul); art.appendChild(det);
+      }
       const fix = document.createElement('div'); fix.className = 'fix-box'; fix.textContent = 'Fix: ' + f.remediation;
       art.appendChild(fix);
 
@@ -469,7 +565,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       const aiBtn = document.createElement('button'); aiBtn.type = 'button'; aiBtn.className = 'secondary small'; aiBtn.textContent = 'Fix with AI';
       const patchDiv = document.createElement('div'); patchDiv.className = 'patch-out hidden';
       aiBtn.addEventListener('click', async () => {
-        aiBtn.disabled = true; aiBtn.textContent = 'Generating fix...';
+        aiBtn.disabled = true; aiBtn.textContent = 'Generating...';
         try {
           const res = await fetch('/api/remediate', {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -482,7 +578,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
           const p = await res.json();
           patchDiv.innerHTML = ''; patchDiv.classList.remove('hidden');
           const m = document.createElement('div'); m.className = 'meta';
-          m.textContent = 'Provider: ' + p.provider + (p.cached ? ' (cached)' : '') + (p.latency_ms ? ' · ' + p.latency_ms + 'ms' : '');
+          m.textContent = shortModel(p.provider) + (p.cached ? ' · cached' : '') + (p.latency_ms ? ' · ' + p.latency_ms + 'ms' : '');
           const ex = document.createElement('p'); ex.style.margin = '4px 0'; ex.textContent = p.explanation || '';
           const pre = document.createElement('pre'); pre.textContent = p.snippet || '';
           const ver = document.createElement('div'); ver.className = 'meta'; ver.style.marginTop = '6px'; ver.textContent = 'Verify: ' + (p.verify || '');
@@ -496,10 +592,95 @@ INDEX_HTML = r"""<!DOCTYPE html>
       wrap.appendChild(art);
     }
   }
-  document.getElementById('vSev').addEventListener('change', renderViewerFindings);
-  document.getElementById('vCat').addEventListener('change', renderViewerFindings);
-  document.getElementById('viewerClose').addEventListener('click', () => document.getElementById('viewerPanel').classList.add('hidden'));
-  document.getElementById('viewerAskAi').addEventListener('click', () => {
+  document.getElementById('dSev').addEventListener('change', renderDashFindings);
+  document.getElementById('dCat').addEventListener('change', renderDashFindings);
+
+  function displayReportDashboard(r, jsonName) {
+    state.currentReportJson = jsonName;
+    state.currentReportObj = r;
+    document.getElementById('resultDash').classList.remove('hidden');
+    document.getElementById('dashTitle').textContent = r.target || jsonName;
+    document.getElementById('dashMeta').textContent = (r.generated_at || '').replace('T', ' ').replace('+00:00', 'Z')
+      + ' · ' + (r.pages_scanned || 0) + ' page(s) · ' + (r.assets_checked || 0) + ' asset(s) · ' + (r.files_scanned || 0) + ' file(s)';
+    const stem = jsonName.replace(/\.json$/, '');
+    document.getElementById('dashHtmlLink').href = '/reports/' + encodeURIComponent(stem + '.html');
+    document.getElementById('dashMdLink').href = '/reports/' + encodeURIComponent(stem + '.md');
+    document.getElementById('dashJsonLink').href = '/reports/' + encodeURIComponent(jsonName);
+
+    const rings = document.getElementById('dashRings'); rings.innerHTML = '';
+    rings.appendChild(makeRingCard('Overall', r.overall_score));
+    for (const [k, v] of Object.entries(r.scores || {})) {
+      rings.appendChild(makeRingCard(k.toUpperCase(), v));
+    }
+
+    const tele = document.getElementById('dashTele'); tele.innerHTML = '';
+    const addTele = (k, v) => {
+      const sp = document.createElement('span'); sp.className = 'tele-pill';
+      const st = document.createElement('strong'); st.textContent = v;
+      sp.append(document.createTextNode(k + ': '), st); tele.appendChild(sp);
+    };
+    const sc = r.severity_counts || {};
+    addTele('Critical', String(sc.critical || 0));
+    addTele('High', String(sc.high || 0));
+    addTele('Medium', String(sc.medium || 0));
+    addTele('Low', String(sc.low || 0));
+    if (r.tls_info && r.tls_info.enabled) {
+      addTele('TLS', r.tls_info.protocol + (r.tls_info.verified ? ' ✓' : ' !') + (r.tls_info.days_remaining != null ? ' (' + r.tls_info.days_remaining + 'd)' : ''));
+    }
+    if (r.timings && r.timings.length) {
+      const okT = r.timings.filter(t => !t.error && t.status_code > 0);
+      if (okT.length) {
+        const avgTtfb = Math.round(okT.reduce((a, b) => a + b.ttfb_ms, 0) / okT.length);
+        addTele('Avg TTFB', avgTtfb + 'ms');
+      }
+    }
+    if (r.benchmark) addTele('Throughput', r.benchmark.rps + ' req/s (p95 ' + r.benchmark.p95_ms + 'ms)');
+
+    const ai = r.ai_summary || {};
+    document.getElementById('dashAiMeta').textContent = 'AI Analyst: ' + (ai.provider || 'offline')
+      + (ai.cached ? ' · cache hit' : '') + (ai.latency_ms ? ' · ' + ai.latency_ms + 'ms' : '');
+    document.getElementById('dashAiText').textContent = ai.executive_summary || '';
+    const lists = document.getElementById('dashAiLists'); lists.innerHTML = '';
+    appendListSection(lists, 'Top Priorities', ai.top_priorities);
+    appendListSection(lists, 'Quick Wins', ai.quick_wins);
+    appendListSection(lists, 'OWASP / CWE Mapped', ai.standards_mapped);
+
+    const hm = r.header_matrix || [];
+    const hp = document.getElementById('dashHdrPanel');
+    if (hm.length) {
+      hp.classList.remove('hidden');
+      const hg = document.getElementById('dashHdrGrid'); hg.innerHTML = '';
+      for (const row of hm) {
+        const tile = document.createElement('div'); tile.className = 'hdr-tile';
+        const top = document.createElement('div'); top.className = 'hdr-top';
+        const nm = document.createElement('span'); nm.className = 'hdr-name'; nm.textContent = row.header;
+        const st = document.createElement('span'); st.className = 'pill ' + row.status; st.textContent = row.status.toUpperCase();
+        top.append(nm, st);
+        const val = document.createElement('div'); val.className = 'hdr-val'; val.textContent = row.value || ''; val.title = row.value || '';
+        tile.append(top, val); hg.appendChild(tile);
+      }
+    } else hp.classList.add('hidden');
+
+    const tp = document.getElementById('dashTimingsPanel');
+    if (r.timings && r.timings.length) {
+      tp.classList.remove('hidden');
+      const tb = document.getElementById('dashTimingsBody'); tb.innerHTML = '';
+      for (const t of r.timings.slice(0, 20)) {
+        const tr = document.createElement('tr');
+        const c1 = document.createElement('td'); c1.className = 'target-cell'; c1.textContent = t.final_url || t.url; c1.title = t.final_url || t.url;
+        const c2 = document.createElement('td'); c2.className = 'nowrap ' + (t.status_code >= 400 || t.status_code === 0 ? 'err' : 'ok'); c2.textContent = String(t.status_code || 'ERR');
+        const c3 = document.createElement('td'); c3.className = 'nowrap'; c3.textContent = Math.round(t.ttfb_ms) + ' ms';
+        const c4 = document.createElement('td'); c4.className = 'nowrap'; c4.textContent = Math.round(t.total_ms) + ' ms';
+        const c5 = document.createElement('td'); c5.className = 'nowrap'; c5.textContent = Math.round((t.transfer_bytes || 0) / 1024) + ' KiB';
+        const c6 = document.createElement('td'); c6.className = 'nowrap muted'; c6.textContent = t.content_encoding || 'none';
+        tr.append(c1, c2, c3, c4, c5, c6); tb.appendChild(tr);
+      }
+    } else tp.classList.add('hidden');
+
+    renderDashFindings();
+  }
+
+  document.getElementById('dashAskAi').addEventListener('click', () => {
     if (state.currentReportJson) document.getElementById('chatReportSel').value = state.currentReportJson;
     switchTab('chat');
   });
@@ -508,23 +689,16 @@ INDEX_HTML = r"""<!DOCTYPE html>
     const res = await fetch('/api/reports/' + encodeURIComponent(jsonName));
     if (!res.ok) return;
     const obj = await res.json();
-    state.currentReportJson = jsonName;
-    state.currentReportObj = obj;
-    document.getElementById('viewerTitle').textContent = obj.target || jsonName;
-    document.getElementById('viewerMeta').textContent = 'Overall ' + obj.overall_score + '/100 · ' + (obj.generated_at || '') + ' · ' + (obj.findings || []).length + ' finding(s)';
-    document.getElementById('viewerPanel').classList.remove('hidden');
-    renderViewerFindings();
-    switchTab('reports');
+    switchTab('audit');
+    displayReportDashboard(obj, jsonName);
+    document.getElementById('resultDash').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function renderReportsTable() {
     const q = (document.getElementById('repSearch').value || '').toLowerCase();
-    const tbody = document.getElementById('reportsBody');
-    tbody.innerHTML = '';
+    const tbody = document.getElementById('reportsBody'); tbody.innerHTML = '';
     const rows = state.summaries.filter(s => !q || (s.target || '').toLowerCase().includes(q) || s.json_report.toLowerCase().includes(q));
-    if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="5" class="muted">No matching saved reports.</td></tr>'; return;
-    }
+    if (!rows.length) { tbody.innerHTML = '<tr><td colspan="5" class="muted">No matching saved reports.</td></tr>'; return; }
     for (const s of rows) {
       const tr = document.createElement('tr');
       const t1 = document.createElement('td'); t1.className = 'target-cell'; t1.textContent = s.target || s.json_report; t1.title = s.target || s.json_report;
@@ -533,11 +707,11 @@ INDEX_HTML = r"""<!DOCTYPE html>
       const t3 = document.createElement('td'); t3.className = 'nowrap'; t3.textContent = (c.critical || 0) + ' / ' + (c.high || 0) + ' / ' + (c.medium || 0) + ' / ' + (c.low || 0);
       const t4 = document.createElement('td'); t4.className = 'muted nowrap'; t4.textContent = (s.generated_at || '').replace('T', ' ').replace('+00:00', 'Z');
       const t5 = document.createElement('td'); t5.className = 'nowrap';
-      const rowBtns = document.createElement('div'); rowBtns.style.display = 'inline-flex'; rowBtns.style.flexWrap = 'nowrap'; rowBtns.style.gap = '6px'; rowBtns.style.alignItems = 'center';
+      const rowBtns = document.createElement('div'); rowBtns.style.display = 'inline-flex'; rowBtns.style.gap = '6px'; rowBtns.style.alignItems = 'center';
       const inspect = document.createElement('button'); inspect.type = 'button'; inspect.className = 'secondary small'; inspect.textContent = 'Inspect';
       inspect.addEventListener('click', () => openReportViewer(s.json_report));
       rowBtns.appendChild(inspect);
-      for (const [lbl, fname] of [['HTML', s.html_report], ['MD', s.md_report], ['JSON', s.json_report]]) {
+      for (const [lbl, fname] of [['HTML', s.html_report], ['MD', s.md_report]]) {
         if (!fname) continue;
         const a = document.createElement('a'); a.href = '/reports/' + encodeURIComponent(fname); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = lbl; a.style.fontSize = '0.78rem';
         rowBtns.appendChild(a);
@@ -548,10 +722,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
         await fetch('/api/reports/' + encodeURIComponent(stem), { method: 'DELETE' });
         await loadReports();
       });
-      rowBtns.appendChild(del);
-      t5.appendChild(rowBtns);
-      tr.append(t1, t2, t3, t4, t5);
-      tbody.appendChild(tr);
+      rowBtns.appendChild(del); t5.appendChild(rowBtns);
+      tr.append(t1, t2, t3, t4, t5); tbody.appendChild(tr);
     }
   }
   document.getElementById('repSearch').addEventListener('input', renderReportsTable);
@@ -565,9 +737,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
     const chatSel = document.getElementById('chatReportSel');
     const prevChat = chatSel.value;
     baseSel.innerHTML = ''; currSel.innerHTML = '';
-    chatSel.innerHTML = '<option value="">No report selected (general guidance)</option>';
+    chatSel.innerHTML = '<option value="">No report selected</option>';
     state.summaries.forEach((s, idx) => {
-      const o1 = document.createElement('option'); o1.value = s.json_report; o1.textContent = s.json_report + ' (' + s.overall_score + ')';
+      const o1 = document.createElement('option'); o1.value = s.json_report; o1.textContent = (s.target || s.json_report) + ' (' + s.overall_score + ')';
       baseSel.appendChild(o1); currSel.appendChild(o1.cloneNode(true));
       const oc = document.createElement('option'); oc.value = s.json_report; oc.textContent = (s.target || s.json_report) + ' [' + s.overall_score + '/100]';
       chatSel.appendChild(oc);
@@ -590,9 +762,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
     if (!res.ok) { box.className += ' err'; box.textContent = d.error || 'Diff failed.'; out.appendChild(box); return; }
     const sign = d.overall_delta > 0 ? '+' : '';
     const head = document.createElement('div'); head.style.fontWeight = '800';
-    head.textContent = 'Overall: ' + d.overall_old + ' → ' + d.overall_new + ' (' + sign + d.overall_delta + ')  |  +' + d.added_count + ' new · -' + d.fixed_count + ' fixed · ' + d.unchanged_count + ' unchanged';
+    head.textContent = 'Overall: ' + d.overall_old + ' → ' + d.overall_new + ' (' + sign + d.overall_delta + ') · +' + d.added_count + ' new · -' + d.fixed_count + ' fixed · ' + d.unchanged_count + ' unchanged';
     box.appendChild(head);
-    appendListSection(box, 'New Regressions', (d.added || []).map(f => '[' + (f.severity || '').toUpperCase() + '] ' + f.title + ' (' + f.location + ')'));
+    appendListSection(box, 'New Issues', (d.added || []).map(f => '[' + (f.severity || '').toUpperCase() + '] ' + f.title + ' (' + f.location + ')'));
     appendListSection(box, 'Fixed Issues', (d.fixed || []).map(f => '[' + (f.severity || '').toUpperCase() + '] ' + f.title + ' (' + f.location + ')'));
     out.appendChild(box);
   });
@@ -601,20 +773,24 @@ INDEX_HTML = r"""<!DOCTYPE html>
     e.preventDefault();
     const status = document.getElementById('status');
     const bar = document.getElementById('scanBar');
-    const btn = document.getElementById('submitBtn');
-    status.className = 'status'; status.textContent = 'Running defensive audit (analyzing target + OSS tools + AI)...';
-    bar.classList.remove('hidden'); btn.disabled = true;
+    const b1 = document.getElementById('submitBtn');
+    const b2 = document.getElementById('submitCodeBtn');
+    const urlVal = state.mode === 'url' ? document.getElementById('url').value.trim() : '';
+    const codeVal = state.mode === 'code' ? document.getElementById('codeDir').value.trim() : '';
+    if (!urlVal && !codeVal) { status.className = 'status err'; status.textContent = 'Enter a target URL or project folder.'; return; }
+    status.className = 'status'; status.textContent = 'Auditing… (deduplicating findings, checking TLS/headers, summarizing with AI)';
+    bar.classList.remove('hidden'); b1.disabled = true; b2.disabled = true;
     try {
       const body = {
-        url: document.getElementById('url').value.trim() || null,
-        code_dir: document.getElementById('codeDir').value.trim() || null,
+        url: urlVal || null,
+        code_dir: codeVal || null,
         max_pages: parseInt(document.getElementById('maxPages').value || '8', 10),
         max_assets: parseInt(document.getElementById('maxAssets').value || '25', 10),
-        run_bench: document.getElementById('runBench').checked,
+        run_bench: state.mode === 'url' && document.getElementById('runBench').checked,
         bench_requests: parseInt(document.getElementById('benchReq').value || '40', 10),
         bench_concurrency: parseInt(document.getElementById('benchConc').value || '5', 10),
-        use_oss_tools: document.getElementById('useOssTools').checked,
-        use_browser: document.getElementById('useBrowser').checked,
+        use_oss_tools: state.mode === 'code' && document.getElementById('useOssTools').checked,
+        use_browser: state.mode === 'url' && document.getElementById('useBrowser').checked,
         respect_robots: document.getElementById('respectRobots').checked,
         use_ai: document.getElementById('useAi').checked,
         ai_provider: document.getElementById('aiProvider').value,
@@ -624,32 +800,16 @@ INDEX_HTML = r"""<!DOCTYPE html>
       const data = await res.json();
       if (!res.ok) { status.className = 'status err'; status.textContent = data.error || 'Audit failed.'; return; }
       status.className = 'status ok';
-      status.textContent = 'Audit complete — ' + data.overall_score + '/100 saved as ' + data.json_report;
+      status.textContent = 'Complete — ' + data.overall_score + '/100 saved.';
       const repRes = await fetch('/api/reports/' + encodeURIComponent(data.json_report));
       const rep = await repRes.json();
-      state.currentReportJson = data.json_report;
-      state.currentReportObj = rep;
-      document.getElementById('liveResult').classList.remove('hidden');
-      document.getElementById('liveTitle').textContent = 'Result — ' + rep.target;
-      renderScoresGrid(document.getElementById('liveScores'), rep);
-      const ai = rep.ai_summary || {};
-      document.getElementById('liveAiMeta').textContent = 'Analyst: ' + (ai.provider || 'offline') + (ai.cached ? ' · cache hit' : '') + (ai.latency_ms ? ' · ' + ai.latency_ms + 'ms' : '');
-      document.getElementById('liveAiText').textContent = ai.executive_summary || '';
-      const lists = document.getElementById('liveLists'); lists.innerHTML = '';
-      appendListSection(lists, 'Top Priorities', ai.top_priorities);
-      appendListSection(lists, 'Quick Wins', ai.quick_wins);
-      appendListSection(lists, 'OWASP / Standards Mapped', ai.standards_mapped);
+      displayReportDashboard(rep, data.json_report);
       await loadReports();
     } catch (err) {
       status.className = 'status err'; status.textContent = String(err);
     } finally {
-      bar.classList.add('hidden'); btn.disabled = false;
+      bar.classList.add('hidden'); b1.disabled = false; b2.disabled = false;
     }
-  });
-  document.getElementById('liveOpenViewer').addEventListener('click', () => { if (state.currentReportJson) openReportViewer(state.currentReportJson); });
-  document.getElementById('liveAskAi').addEventListener('click', () => {
-    if (state.currentReportJson) document.getElementById('chatReportSel').value = state.currentReportJson;
-    switchTab('chat');
   });
 
   function appendFormattedText(container, text) {
@@ -662,14 +822,18 @@ INDEX_HTML = r"""<!DOCTYPE html>
       } else {
         const lines = seg.split('\n');
         lines.forEach((line, li) => {
+          const hm = line.match(/^#{1,4}\s+(.+)$/);
+          if (hm) {
+            const h4 = document.createElement('h4'); h4.textContent = hm[1].replace(/\*\*/g, '');
+            container.appendChild(h4);
+            return;
+          }
           const boldParts = line.split(/(\*\*[^*]+\*\*)/g);
           for (const bp of boldParts) {
             if (bp.startsWith('**') && bp.endsWith('**') && bp.length > 4) {
               const st = document.createElement('strong'); st.textContent = bp.slice(2, -2);
               container.appendChild(st);
-            } else if (bp) {
-              container.appendChild(document.createTextNode(bp));
-            }
+            } else if (bp) container.appendChild(document.createTextNode(bp));
           }
           if (li < lines.length - 1) container.appendChild(document.createElement('br'));
         });
@@ -685,7 +849,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     if (meta) { const m = document.createElement('div'); m.className = 'm-meta'; m.textContent = meta; div.appendChild(m); }
     log.appendChild(div); log.scrollTop = log.scrollHeight;
   }
-  pushChat('assistant', 'Ready. Pick a saved report above and ask about fixes, CSP/headers, OWASP risks, or performance tuning.', 'SentinelAudit Defensive Assistant');
+  pushChat('assistant', 'Ready. Pick a saved report above and ask about fixes, headers, OWASP risks, or performance.', 'SentinelAudit Defensive Assistant');
 
   document.querySelectorAll('.qp').forEach(btn => btn.addEventListener('click', () => {
     document.getElementById('chatInput').value = btn.textContent;
@@ -698,10 +862,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
     e.preventDefault();
     const inp = document.getElementById('chatInput');
     const q = inp.value.trim(); if (!q) return;
-    inp.value = '';
-    pushChat('user', q);
+    inp.value = ''; pushChat('user', q);
     const st = document.getElementById('chatStatus'); const sendBtn = document.getElementById('chatSendBtn');
-    st.textContent = 'Thinking...'; sendBtn.disabled = true;
+    st.textContent = 'Thinking…'; sendBtn.disabled = true;
     try {
       const res = await fetch('/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -716,10 +879,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
       const data = await res.json();
       if (!res.ok) { pushChat('assistant', 'Error: ' + (data.error || 'failed')); return; }
       state.chatHistory.push({ role: 'user', content: q }, { role: 'assistant', content: data.answer });
-      pushChat('assistant', data.answer, (data.provider || 'offline') + (data.latency_ms ? ' · ' + data.latency_ms + 'ms' : ''));
-    } finally {
-      st.textContent = ''; sendBtn.disabled = false;
-    }
+      pushChat('assistant', data.answer, shortModel(data.provider) + (data.latency_ms ? ' · ' + data.latency_ms + 'ms' : ''));
+    } finally { st.textContent = ''; sendBtn.disabled = false; }
   });
 
   async function loadModels(discover) {
@@ -727,13 +888,15 @@ INDEX_HTML = r"""<!DOCTYPE html>
     const data = await res.json();
     const providers = data.providers || {};
     const ol = providers.ollama || {};
+    const olShort = ol.configured ? shortModel(ol.default_model) : 'offline';
     document.getElementById('dotOllama').className = 'dot' + (ol.configured ? ' ok' : '');
-    document.getElementById('lblOllama').textContent = ol.configured ? (ol.default_model || 'ready') : 'offline';
-    const mob = document.getElementById('mobileStatus');
-    if (mob) mob.textContent = 'Ollama: ' + (ol.configured ? (ol.default_model || 'ready') : 'offline') + ' · OSS: ' + (document.getElementById('lblTools').textContent || '0');
+    const lblOl = document.getElementById('lblOllama');
+    lblOl.textContent = olShort; lblOl.title = ol.default_model || '';
     const cloudReady = ['groq', 'openrouter', 'gemini', 'huggingface'].filter(k => (providers[k] || {}).configured).length;
     document.getElementById('dotCloud').className = 'dot' + (cloudReady > 0 ? ' ok' : '');
-    document.getElementById('lblCloud').textContent = cloudReady + ' key(s)';
+    document.getElementById('lblCloud').textContent = cloudReady + ' keys';
+    const mob = document.getElementById('mobileStatus');
+    if (mob) mob.textContent = 'Ollama: ' + olShort + ' · OSS: ' + (document.getElementById('lblTools').textContent || '0/7');
 
     const pc = document.getElementById('providerCards'); pc.innerHTML = '';
     for (const [name, info] of Object.entries(providers)) {
@@ -741,7 +904,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       const l = document.createElement('div'); l.className = 'lbl'; l.textContent = name.toUpperCase();
       const s = document.createElement('div'); s.style.marginTop = '4px';
       const pill = document.createElement('span'); pill.className = 'pill' + (info.configured ? ' ready' : ''); pill.textContent = info.configured ? 'READY' : 'UNSET';
-      const m = document.createElement('div'); m.className = 'meta'; m.style.marginTop = '5px'; m.textContent = info.default_model || '';
+      const m = document.createElement('div'); m.className = 'meta'; m.style.marginTop = '5px'; m.textContent = shortModel(info.default_model); m.title = info.default_model || '';
       s.appendChild(pill); c.append(l, s, m); pc.appendChild(c);
     }
 
@@ -750,17 +913,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
     for (const mdl of (ol.local_models || [])) {
       const opt = document.createElement('option'); opt.value = mdl; dList.appendChild(opt);
       const b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (mdl === ol.default_model ? ' active' : '');
-      b.textContent = mdl;
+      b.textContent = shortModel(mdl); b.title = mdl;
       b.addEventListener('click', () => {
         document.getElementById('aiProvider').value = 'ollama';
         document.getElementById('aiModel').value = mdl;
         switchTab('audit');
       });
       oChips.appendChild(b);
-    }
-    if (!(ol.local_models || []).length) {
-      const span = document.createElement('span'); span.className = 'muted'; span.textContent = 'No local Ollama models detected.';
-      oChips.appendChild(span);
     }
 
     const mb = document.getElementById('modelsBody'); mb.innerHTML = '';
@@ -817,8 +976,6 @@ INDEX_HTML = r"""<!DOCTYPE html>
     const readyCount = tools.filter(t => t.available).length;
     document.getElementById('dotTools').className = 'dot' + (readyCount > 0 ? ' ok' : '');
     document.getElementById('lblTools').textContent = readyCount + '/' + tools.length;
-    const mob = document.getElementById('mobileStatus');
-    if (mob) mob.textContent = 'Ollama: ' + (document.getElementById('lblOllama').textContent || 'offline') + ' · OSS: ' + readyCount + '/' + tools.length;
     const tb = document.getElementById('toolsBody'); tb.innerHTML = '';
     for (const t of tools) {
       const tr = document.createElement('tr');
@@ -922,8 +1079,7 @@ def _make_handler(reports_dir: Path) -> type[BaseHTTPRequestHandler]:
             self.wfile.write(payload)
 
         def _send_json(self, code: int, payload: dict[str, Any]) -> None:
-            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            self._send_bytes(code, raw, "application/json; charset=utf-8")
+            self._send_bytes(code, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
         def _read_json(self) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length", "0"))
@@ -946,28 +1102,22 @@ def _make_handler(reports_dir: Path) -> type[BaseHTTPRequestHandler]:
             if not self._check_host():
                 self._send_json(403, {"error": "Invalid Host header."})
                 return
-
             parsed = urlparse(self.path)
             path = parsed.path
+
             if path in ("/", "/index.html"):
                 self._send_bytes(200, rendered_index.encode("utf-8"), "text/html; charset=utf-8")
                 return
-
             if path == "/api/health":
                 self._send_json(200, {"status": "ok", "mode": "defensive-local"})
                 return
-
             if path == "/api/tools":
                 self._send_json(200, {"tools": detect_oss_tools()})
                 return
-
             if path == "/api/models":
                 q = parsed.query
-                probe = "probe=1" in q
-                discover = "discover=1" in q
-                self._send_json(200, catalog_payload(probe_local=probe, discover=discover))
+                self._send_json(200, catalog_payload(probe_local="probe=1" in q, discover="discover=1" in q))
                 return
-
             if path.startswith("/api/modelfile/"):
                 alias = path[len("/api/modelfile/") :]
                 try:
@@ -975,12 +1125,10 @@ def _make_handler(reports_dir: Path) -> type[BaseHTTPRequestHandler]:
                 except ValueError as exc:
                     self._send_json(404, {"error": str(exc)})
                 return
-
             if path == "/api/reports":
                 files, summaries = _collect_summaries(reports_dir)
                 self._send_json(200, {"reports": files, "summaries": summaries})
                 return
-
             if path.startswith("/api/reports/"):
                 name = path[len("/api/reports/") :]
                 target = self._safe_report_path(name)
@@ -992,27 +1140,18 @@ def _make_handler(reports_dir: Path) -> type[BaseHTTPRequestHandler]:
                 except (OSError, json.JSONDecodeError) as exc:
                     self._send_json(500, {"error": str(exc)})
                 return
-
             if path.startswith("/reports/"):
                 name = path[len("/reports/") :]
                 target = self._safe_report_path(name)
                 if target is None:
                     self._send_json(400 if not REPORT_NAME_RE.match(name) else 404, {"error": "Invalid or missing report."})
                     return
-                data = target.read_bytes()
                 ctype = (
-                    "text/html; charset=utf-8"
-                    if name.endswith(".html")
-                    else "application/json; charset=utf-8"
-                    if name.endswith(".json")
+                    "text/html; charset=utf-8" if name.endswith(".html")
+                    else "application/json; charset=utf-8" if name.endswith(".json")
                     else "text/markdown; charset=utf-8"
                 )
-                self.send_response(200)
-                self._send_security_headers()
-                self.send_header("Content-Type", ctype)
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
+                self._send_bytes(200, target.read_bytes(), ctype)
                 return
 
             self._send_json(404, {"error": "Not found."})
@@ -1041,8 +1180,8 @@ def _make_handler(reports_dir: Path) -> type[BaseHTTPRequestHandler]:
             if not self._check_host():
                 self._send_json(403, {"error": "Invalid Host header."})
                 return
-
             path = urlparse(self.path).path
+
             if path == "/api/scan":
                 try:
                     body = self._read_json()
@@ -1086,13 +1225,15 @@ def _make_handler(reports_dir: Path) -> type[BaseHTTPRequestHandler]:
                     if not isinstance(finding, dict):
                         self._send_json(400, {"error": "Expected finding object."})
                         return
-                    out = remediate_finding(
-                        finding,
-                        provider=body.get("ai_provider") or None,
-                        model=body.get("ai_model") or None,
-                        base_url=body.get("ai_base_url") or None,
+                    self._send_json(
+                        200,
+                        remediate_finding(
+                            finding,
+                            provider=body.get("ai_provider") or None,
+                            model=body.get("ai_model") or None,
+                            base_url=body.get("ai_base_url") or None,
+                        ),
                     )
-                    self._send_json(200, out)
                 except Exception as exc:
                     self._send_json(400, {"error": str(exc)})
                 return
@@ -1106,15 +1247,17 @@ def _make_handler(reports_dir: Path) -> type[BaseHTTPRequestHandler]:
                         rp = self._safe_report_path(rname)
                         if rp and rname.endswith(".json"):
                             report_obj = json.loads(rp.read_text(encoding="utf-8"))
-                    out = chat_about_report(
-                        report_obj,
-                        str(body.get("question", "")),
-                        history=body.get("history") if isinstance(body.get("history"), list) else None,
-                        provider=body.get("ai_provider") or None,
-                        model=body.get("ai_model") or None,
-                        base_url=body.get("ai_base_url") or None,
+                    self._send_json(
+                        200,
+                        chat_about_report(
+                            report_obj,
+                            str(body.get("question", "")),
+                            history=body.get("history") if isinstance(body.get("history"), list) else None,
+                            provider=body.get("ai_provider") or None,
+                            model=body.get("ai_model") or None,
+                            base_url=body.get("ai_base_url") or None,
+                        ),
                     )
-                    self._send_json(200, out)
                 except Exception as exc:
                     self._send_json(400, {"error": str(exc)})
                 return

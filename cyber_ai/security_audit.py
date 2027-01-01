@@ -8,6 +8,64 @@ from .qa_audit import ParsedHTML
 
 VERSION_DISCLOSURE_RE = re.compile(r"\d+\.\d+(\.\d+)?")
 PASSWORD_AUTOCOMPLETE_HEADERS = ("x-powered-by", "x-aspnet-version", "x-aspnetmvc-version")
+ANALYTICS_COOKIE_PREFIXES = (
+    "_ga", "_gid", "_gat", "_gcl_", "_fbp", "_uet", "kndctr_", "amcv_", "amcvs_",
+    "mbox", "consent", "visitor_info", "ysc", "gps", "nid", "1p_jar", "_cfuvid", "cf_clearance",
+)
+
+
+def build_header_matrix(snapshot: PageSnapshot) -> list[dict[str, str]]:
+    """Build a crisp PASS/WEAK/MISSING matrix for the primary page's transport & security headers."""
+    h = snapshot.headers
+    parsed = urllib.parse.urlsplit(snapshot.final_url)
+    is_https = parsed.scheme == "https"
+    csp = h.get("content-security-policy", "").strip()
+    csp_d = _parse_csp(csp) if csp else {}
+    script_src = csp_d.get("script-src") or csp_d.get("default-src") or []
+    csp_status = "missing"
+    if csp:
+        weak = "'unsafe-eval'" in script_src or (
+            "'unsafe-inline'" in script_src and not any(t.startswith(("'nonce-", "'sha256-", "'sha384-")) for t in script_src)
+        )
+        csp_status = "weak" if weak else "pass"
+
+    hsts = h.get("strict-transport-security", "").strip()
+    hsts_status = "pass" if hsts else ("na" if not is_https else "missing")
+    if hsts:
+        m = re.search(r"max-age\s*=\s*(\d+)", hsts, re.IGNORECASE)
+        if m and int(m.group(1)) < 15552000:
+            hsts_status = "weak"
+
+    nosniff = h.get("x-content-type-options", "").strip()
+    xfo = h.get("x-frame-options", "").strip()
+    frame_ok = bool(xfo) or ("frame-ancestors" in csp_d)
+    ref_pol = h.get("referrer-policy", "").strip()
+    perm_pol = h.get("permissions-policy", "").strip()
+    coop = h.get("cross-origin-opener-policy", "").strip()
+
+    tls_status = "na"
+    tls_val = "Plain HTTP"
+    if is_https and snapshot.tls:
+        if snapshot.tls.verified and snapshot.tls.protocol in ("TLSv1.2", "TLSv1.3"):
+            tls_status = "pass"
+            tls_val = f"{snapshot.tls.protocol} ({snapshot.tls.days_remaining}d left)" if snapshot.tls.days_remaining is not None else snapshot.tls.protocol
+        else:
+            tls_status = "weak"
+            tls_val = snapshot.tls.error or snapshot.tls.protocol or "Unverified"
+
+    coop_status = "missing"
+    if coop:
+        coop_status = "weak" if "unsafe-none" in coop.lower() else "pass"
+    return [
+        {"header": "HTTPS / TLS", "status": tls_status, "value": tls_val},
+        {"header": "Content-Security-Policy", "status": csp_status, "value": csp[:90] if csp else "Not set"},
+        {"header": "Strict-Transport-Security", "status": hsts_status, "value": hsts[:90] if hsts else "Not set"},
+        {"header": "X-Content-Type-Options", "status": "pass" if nosniff.lower() == "nosniff" else "missing", "value": nosniff or "Not set"},
+        {"header": "Frame Protection (XFO / CSP)", "status": "pass" if frame_ok else "missing", "value": xfo or ("frame-ancestors set" if "frame-ancestors" in csp_d else "Not set")},
+        {"header": "Referrer-Policy", "status": "pass" if ref_pol else "missing", "value": ref_pol or "Not set"},
+        {"header": "Permissions-Policy", "status": "pass" if perm_pol else "missing", "value": perm_pol[:90] if perm_pol else "Not set"},
+        {"header": "Cross-Origin-Opener-Policy", "status": coop_status, "value": coop or "Not set"},
+    ]
 
 
 def _parse_csp(csp: str) -> dict[str, list[str]]:
@@ -30,6 +88,8 @@ def audit_page_security_passive(
 ) -> list[Finding]:
     """Strictly passive security posture inspection of normal HTTP/TLS responses."""
     findings: list[Finding] = []
+    if snapshot.status_code in (403, 429, 503):
+        return findings
     loc = snapshot.final_url
     headers = snapshot.headers
     parsed_url = urllib.parse.urlsplit(loc)
@@ -371,7 +431,15 @@ def audit_page_security_passive(
         if "samesite=" not in lower_val:
             missing_flags.append("SameSite")
         if missing_flags:
-            sev = "medium" if any(k in cookie_name.lower() for k in ("session", "auth", "token", "jwt", "sid")) else "low"
+            cname_l = cookie_name.lower()
+            is_auth = any(k in cname_l for k in ("session", "auth", "token", "jwt", "sid", "csrf"))
+            is_analytics = any(cname_l.startswith(pfx) for pfx in ANALYTICS_COOKIE_PREFIXES)
+            if is_analytics and not is_auth:
+                if "Secure" not in missing_flags:
+                    continue
+                sev = "info"
+            else:
+                sev = "medium" if is_auth else "low"
             findings.append(
                 Finding(
                     id="SEC_COOKIE_FLAGS",

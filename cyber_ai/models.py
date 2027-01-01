@@ -13,12 +13,16 @@ SEVERITY_ORDER = {
 }
 
 SEVERITY_WEIGHTS = {
-    "critical": 18,
-    "high": 11,
-    "medium": 5,
-    "low": 2,
-    "info": 0,
+    "critical": 22.0,
+    "high": 12.0,
+    "medium": 5.0,
+    "low": 1.5,
+    "info": 0.0,
 }
+
+# Rules where every distinct file:line / broken target should remain separate
+INDIVIDUAL_CATEGORIES = ("code",)
+INDIVIDUAL_RULE_IDS = ("QA_BROKEN_LINK", "QA_BROKEN_ASSET", "QA_BROKEN_RESOURCE")
 
 CATEGORIES = ("qa", "security", "performance", "code", "browser")
 
@@ -34,6 +38,8 @@ class Finding:
     remediation: str
     evidence: str = ""
     reference: str = ""
+    count: int = 1
+    samples: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -132,22 +138,49 @@ class AuditReport:
     findings: list[Finding] = field(default_factory=list)
     timings: list[TimingMetrics] = field(default_factory=list)
     tls_info: TLSInfo | None = None
+    header_matrix: list[dict[str, str]] = field(default_factory=list)
     browser_summary: dict[str, Any] = field(default_factory=dict)
     benchmark: BenchmarkResult | None = None
     ai_summary: dict[str, Any] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
     def finalize(self) -> None:
-        # Deduplicate findings by (category, id, location, title)
-        seen: set[tuple[str, str, str, str]] = set()
-        unique: list[Finding] = []
-        for f in self.findings:
-            key = (f.category, f.id, f.location, f.title)
-            if key not in seen:
-                seen.add(key)
-                unique.append(f)
+        # Collapse site-wide repetitive rules into one finding with count + sample URLs
+        # while keeping individual code file:line and distinct broken resource URLs separate.
+        grouped: dict[tuple[str, str, str], Finding] = {}
+        ordered_keys: list[tuple[str, str, str]] = []
 
-        unique.sort(key=lambda f: (SEVERITY_ORDER.get(f.severity, 9), f.category, f.id, f.location))
+        for f in self.findings:
+            if f.category in INDIVIDUAL_CATEGORIES or f.id in INDIVIDUAL_RULE_IDS:
+                key = (f.category, f.id, f"{f.location}|{f.evidence or f.title}")
+            elif f.id == "SEC_COOKIE_FLAGS":
+                cookie_label = f.title.split("missing", 1)[0].strip()
+                key = (f.category, f.id, cookie_label)
+            else:
+                key = (f.category, f.id, "")
+
+            if key not in grouped:
+                f.count = 1
+                f.samples = [f.location] if f.location else []
+                grouped[key] = f
+                ordered_keys.append(key)
+            else:
+                existing = grouped[key]
+                if f.location and f.location not in existing.samples:
+                    existing.count += 1
+                    if len(existing.samples) < 5:
+                        existing.samples.append(f.location)
+                if SEVERITY_ORDER.get(f.severity, 9) < SEVERITY_ORDER.get(existing.severity, 9):
+                    existing.severity = f.severity
+
+        unique: list[Finding] = []
+        for k in ordered_keys:
+            f = grouped[k]
+            if f.count > 1 and f.category not in INDIVIDUAL_CATEGORIES:
+                f.location = f"Site-wide ({f.count} pages)"
+            unique.append(f)
+
+        unique.sort(key=lambda f: (SEVERITY_ORDER.get(f.severity, 9), -f.count, f.category, f.id, f.location))
         self.findings = unique
 
         counts = {k: 0 for k in SEVERITY_ORDER}
@@ -161,7 +194,6 @@ class AuditReport:
         url_attempted = self.pages_scanned > 0
         url_loaded = any(not t.error and t.status_code > 0 for t in self.timings)
         if url_attempted and not url_loaded:
-            # Target could not be reached: never report 100/100 for uninspected categories.
             scores["qa"] = 0
         elif url_loaded:
             active_categories.extend(["qa", "security", "performance"])
@@ -171,20 +203,28 @@ class AuditReport:
             active_categories.append("browser")
 
         for cat in active_categories:
-            penalty = 0
-            per_rule_cap: dict[str, int] = {}
+            penalty = 0.0
+            seen_rule_weight: dict[str, float] = {}
             for f in self.findings:
                 if f.category != cat:
                     continue
-                weight = SEVERITY_WEIGHTS.get(f.severity, 0)
-                used = per_rule_cap.get(f.id, 0)
-                cap = max(weight * 2, 10) if weight > 0 else 0
-                if used >= cap:
+                weight = SEVERITY_WEIGHTS.get(f.severity, 0.0)
+                if weight <= 0:
                     continue
-                add = min(weight, cap - used)
-                penalty += add
-                per_rule_cap[f.id] = used + add
-            scores[cat] = max(0, 100 - min(penalty, 100))
+                if cat in INDIVIDUAL_CATEGORIES:
+                    # Code findings cap each distinct rule at 2x so one style rule can't zero the repo.
+                    used = seen_rule_weight.get(f.id, 0.0)
+                    cap = max(weight * 2.0, 6.0)
+                    add = min(weight, max(0.0, cap - used))
+                    penalty += add
+                    seen_rule_weight[f.id] = used + add
+                else:
+                    # Site-wide grouped web findings deduct once per unique rule.
+                    if f.id in seen_rule_weight:
+                        continue
+                    penalty += weight
+                    seen_rule_weight[f.id] = weight
+            scores[cat] = max(0, round(100.0 - min(penalty, 100.0)))
 
         self.scores = scores
         if url_attempted and not url_loaded and self.files_scanned == 0:
@@ -206,6 +246,7 @@ class AuditReport:
             "scores": self.scores,
             "severity_counts": self.severity_counts,
             "tls_info": self.tls_info.to_dict() if self.tls_info else None,
+            "header_matrix": self.header_matrix,
             "timings": [t.to_dict() for t in self.timings],
             "browser_summary": self.browser_summary,
             "benchmark": self.benchmark.to_dict() if self.benchmark else None,

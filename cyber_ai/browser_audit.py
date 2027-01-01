@@ -40,8 +40,8 @@ def run_browser_audit(url: str, timeout_ms: int = 15000) -> tuple[list[Finding],
                 else None,
             )
 
-            page.goto(url, wait_until="networkidle", timeout=timeout_ms)
-            page.wait_for_timeout(400)
+            page.goto(url, wait_until="domcontentloaded", timeout=20000)
+            page.wait_for_timeout(1500)
 
             metrics = page.evaluate(
                 """() => {

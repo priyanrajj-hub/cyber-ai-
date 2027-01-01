@@ -701,6 +701,67 @@ class CyberAITestSuite(unittest.TestCase):
         )
         self.assertIn("Strict-Transport-Security", chat["answer"])
 
+    def test_sitewide_dedupe_waf_skip_svg_ids_and_header_matrix(self) -> None:
+        from cyber_ai.models import PageSnapshot, TimingMetrics
+        from cyber_ai.qa_audit import audit_page_qa, parse_html
+        from cyber_ai.security_audit import audit_page_security_passive, build_header_matrix
+
+        # 1. Site-wide repeated findings collapse into 1 row with count=10
+        rep = AuditReport(target="https://example.com/")
+        rep.pages_scanned = 10
+        rep.timings.append(TimingMetrics(url="https://example.com/", final_url="https://example.com/", status_code=200))
+        for i in range(10):
+            rep.findings.append(
+                Finding(
+                    id="SEC_MISSING_COOP",
+                    category="security",
+                    severity="low",
+                    title="Missing COOP",
+                    description="d",
+                    location=f"https://example.com/p{i}",
+                    remediation="Add COOP",
+                )
+            )
+        rep.finalize()
+        self.assertEqual(len(rep.findings), 1)
+        self.assertEqual(rep.findings[0].count, 10)
+        self.assertIn("10 pages", rep.findings[0].location)
+        self.assertGreaterEqual(rep.scores["security"], 98)
+
+        # 2. HTTP 403 WAF page skips passive header/perf warnings
+        waf_snap = PageSnapshot(
+            url="https://example.com/blocked",
+            final_url="https://example.com/blocked",
+            status_code=403,
+            headers={"content-type": "text/html"},
+            raw_headers=[],
+            body=b"<html>forbidden</html>",
+            text="<html>forbidden</html>",
+            timing=TimingMetrics(url="https://example.com/blocked", final_url="https://example.com/blocked", status_code=403),
+        )
+        parsed_waf = parse_html(waf_snap.text)
+        qa_waf = audit_page_qa(waf_snap, parsed_waf, {})
+        self.assertEqual([f.id for f in qa_waf], ["QA_WAF_CHALLENGE"])
+        self.assertEqual(audit_page_security_passive(waf_snap, parsed_waf), [])
+
+        # 3. Inline SVG duplicate pattern IDs do NOT trigger QA_DUPLICATE_IDS
+        svg_html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>SVG</title></head><body><main><h1>OK</h1><svg><defs><pattern id="p1"></pattern></defs></svg><svg><defs><pattern id="p1"></pattern></defs></svg></main></body></html>'
+        svg_snap = PageSnapshot(
+            url="https://example.com/",
+            final_url="https://example.com/",
+            status_code=200,
+            headers={"content-type": "text/html", "x-content-type-options": "nosniff", "set-cookie": "_ga=123; Secure"},
+            raw_headers=[("Set-Cookie", "_ga=123; Secure")],
+            body=svg_html.encode("utf-8"),
+            text=svg_html,
+            timing=TimingMetrics(url="https://example.com/", final_url="https://example.com/", status_code=200),
+        )
+        parsed_svg = parse_html(svg_html)
+        self.assertNotIn("QA_DUPLICATE_IDS", {f.id for f in audit_page_qa(svg_snap, parsed_svg, {})})
+        self.assertNotIn("SEC_COOKIE_FLAGS", {f.id for f in audit_page_security_passive(svg_snap, parsed_svg)})
+        hm = build_header_matrix(svg_snap)
+        self.assertTrue(any(row["header"] == "X-Content-Type-Options" and row["status"] == "pass" for row in hm))
+
     def test_multi_provider_ai_analyst_and_catalog(self) -> None:
         # 1. Reasoning <think> block + markdown fence stripping
         parsed = _extract_json_object(

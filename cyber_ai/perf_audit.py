@@ -8,6 +8,8 @@ from .qa_audit import ParsedHTML
 
 def audit_page_performance(snapshot: PageSnapshot, parsed: ParsedHTML) -> list[Finding]:
     findings: list[Finding] = []
+    if snapshot.status_code in (403, 429, 503):
+        return findings
     loc = snapshot.final_url
     t = snapshot.timing
     headers = snapshot.headers

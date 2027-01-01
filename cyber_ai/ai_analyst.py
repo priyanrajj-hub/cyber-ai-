@@ -90,6 +90,7 @@ DEFENSIVE_SYSTEM_PROMPT = (
     '"correlations" (array of up to 4 strings linking related risks), and '
     '"quick_wins" (array of up to 4 low-effort fixes). '
     "Only cite issues present in the JSON; do not invent missing files or controls. "
+    "Do not call medium/low/info findings 'critical' when counts.critical and counts.high are 0. "
     "Stay strictly defensive: focus on remediation, hardening, bug fixes, OWASP/CWE context, and performance tuning. "
     "Never generate exploit payloads, vulnerability scanning commands, or attack instructions."
 )
@@ -248,21 +249,23 @@ def _build_redacted_digest(report: AuditReport) -> dict[str, Any]:
         if ref and ref not in owasp_seen:
             owasp_seen.append(ref)
         if key not in grouped:
+            initial_samples = list(f.samples[:3]) if f.samples else ([f.location] if f.location else [])
             grouped[key] = {
                 "id": f.id,
                 "cat": f.category,
                 "sev": f.severity,
                 "title": f.title,
-                "count": 1,
-                "samples": [f.location],
+                "count": max(1, int(getattr(f, "count", 1) or 1)),
+                "samples": initial_samples,
                 "fix": f.remediation,
                 "ref": ref,
             }
         else:
             entry = grouped[key]
-            entry["count"] += 1
-            if len(entry["samples"]) < 3 and f.location not in entry["samples"]:
-                entry["samples"].append(f.location)
+            entry["count"] += max(1, int(getattr(f, "count", 1) or 1))
+            for s in (f.samples or [f.location]):
+                if s and len(entry["samples"]) < 3 and s not in entry["samples"]:
+                    entry["samples"].append(s)
 
     return {
         "target": report.target,
@@ -283,17 +286,18 @@ def _compact_report_dict_digest(report_dict: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(f, dict):
             continue
         rid = str(f.get("id", "RULE"))
+        f_count = max(1, int(f.get("count", 1) or 1))
         if rid not in grouped:
             grouped[rid] = {
                 "id": rid,
                 "sev": f.get("severity", "info"),
                 "title": f.get("title", ""),
-                "count": 1,
+                "count": f_count,
                 "fix": f.get("remediation", ""),
                 "sample": f.get("location", ""),
             }
         else:
-            grouped[rid]["count"] += 1
+            grouped[rid]["count"] += f_count
     return {
         "target": report_dict.get("target", ""),
         "overall": report_dict.get("overall_score", 0),
